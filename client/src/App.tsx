@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LayoutGrid, Users, MessageSquare, AlertCircle, X } from 'lucide-react';
+import { LayoutGrid, Users, MessageSquare, ScrollText, AlertCircle, X } from 'lucide-react';
 import type {
   ActionResponse,
   ClueCount,
@@ -24,12 +24,12 @@ import { TopBar } from './components/TopBar';
 import { ClueBar } from './components/ClueBar';
 import { GameBoard } from './components/GameBoard';
 import { TeamPanel } from './components/TeamPanel';
-import { ChatLogPanel } from './components/ChatLogPanel';
+import { ChatPanel, LogPanel } from './components/ChatLogPanel';
 import { SettingsModal } from './components/SettingsModal';
 import { WinnerBanner } from './components/WinnerBanner';
 import { ConfirmModal } from './components/ConfirmModal';
 
-type MobileTab = 'board' | 'teams' | 'chat';
+type MobileTab = 'board' | 'teams' | 'chat' | 'log';
 
 function parseRoomCodeFromPath(pathname: string): string | null {
   const match = pathname.match(/^\/room\/([A-Za-z0-9]+)\/?$/i);
@@ -375,11 +375,11 @@ export default function App() {
       )}
 
       {/* Main Responsive Workspace */}
-      <main className="flex-1 w-full max-w-[1440px] mx-auto px-2 sm:px-4 pt-2.5 sm:pt-4">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 items-start">
-          {/* Left Column: Teams (Desktop always visible; Mobile shown when tab === 'teams') */}
+      <main className="flex-1 w-full max-w-[1760px] mx-auto px-2 sm:px-4 pt-2.5 sm:pt-4">
+        <div className="grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)_280px] xl:grid-cols-[240px_minmax(0,1fr)_270px_250px] 2xl:grid-cols-[260px_minmax(0,1fr)_300px_280px] gap-3 sm:gap-4 items-start">
+          {/* Column 1: Teams (Desktop always visible; Mobile shown when tab === 'teams') */}
           <aside
-            className={`lg:col-span-3 ${
+            className={`${
               mobileTab === 'teams' ? 'block' : 'hidden lg:block'
             }`}
           >
@@ -392,9 +392,9 @@ export default function App() {
             />
           </aside>
 
-          {/* Center Column: ClueBar + WinnerBanner + 5x5 Board */}
+          {/* Column 2: ClueBar + WinnerBanner + 5x5 Board */}
           <section
-            className={`lg:col-span-6 space-y-2.5 sm:space-y-3 ${
+            className={`space-y-2.5 sm:space-y-3 ${
               mobileTab === 'board' ? 'block' : 'hidden lg:block'
             }`}
           >
@@ -423,20 +423,45 @@ export default function App() {
             />
           </section>
 
-          {/* Right Column: Log & Chat */}
+          {/* Column 3: Room Chat (always visible on lg+, side-by-side with Log on xl+) */}
           <aside
-            className={`lg:col-span-3 ${
+            className={`${
               mobileTab === 'chat' ? 'block' : 'hidden lg:block'
             }`}
           >
-            <ChatLogPanel room={room} me={me} onSendChat={handleSendChat} />
+            <ChatPanel
+              room={room}
+              me={me}
+              onSendChat={handleSendChat}
+              className="h-[calc(100dvh-140px)] min-h-[380px] lg:h-[calc(54dvh-60px)] xl:h-[calc(100dvh-104px)] xl:max-h-[780px]"
+            />
+
+            {/* On lg (1024-1279px) stack Log right below Chat so both stay visible without tab switching */}
+            <div className="hidden lg:block xl:hidden mt-3">
+              <LogPanel
+                room={room}
+                className="h-[calc(44dvh-60px)] min-h-[220px]"
+              />
+            </div>
+          </aside>
+
+          {/* Column 4: Dedicated Game Log next to Chat on xl+ (and Log tab on mobile) */}
+          <aside
+            className={`${
+              mobileTab === 'log' ? 'block' : 'hidden xl:block'
+            }`}
+          >
+            <LogPanel
+              room={room}
+              className="h-[calc(100dvh-140px)] min-h-[380px] xl:h-[calc(100dvh-104px)] xl:max-h-[780px]"
+            />
           </aside>
         </div>
       </main>
 
       {/* Mobile Bottom Tab Bar */}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 glass-panel border-x-0 border-b-0 px-2 pt-1.5 pb-safe">
-        <div className="grid grid-cols-3 gap-1 max-w-md mx-auto">
+        <div className="grid grid-cols-4 gap-1 max-w-md mx-auto">
           <button
             onClick={() => setMobileTab('board')}
             className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-medium transition ${
@@ -465,17 +490,29 @@ export default function App() {
             onClick={() => setMobileTab('chat')}
             className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-medium transition ${
               mobileTab === 'chat'
-                ? 'bg-white/12 text-white border border-white/20'
+                ? 'bg-neonBlue-500/15 text-neonBlue-300 border border-neonBlue-400/30'
                 : 'text-slate-400'
             }`}
           >
             <MessageSquare className="w-4 h-4" />
-            <span>Чат і лог</span>
+            <span>Чат</span>
             {unreadMobileChat > 0 && (
-              <span className="absolute top-1 right-6 min-w-[16px] h-4 px-1 rounded-full bg-neonBlue-500 text-obsidian-950 text-[10px] font-bold flex items-center justify-center">
+              <span className="absolute top-1 right-3 min-w-[16px] h-4 px-1 rounded-full bg-neonBlue-500 text-obsidian-950 text-[10px] font-bold flex items-center justify-center">
                 {unreadMobileChat}
               </span>
             )}
+          </button>
+
+          <button
+            onClick={() => setMobileTab('log')}
+            className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-medium transition ${
+              mobileTab === 'log'
+                ? 'bg-neonGold-500/15 text-neonGold-400 border border-neonGold-400/30'
+                : 'text-slate-400'
+            }`}
+          >
+            <ScrollText className="w-4 h-4" />
+            <span>Лог</span>
           </button>
         </div>
       </nav>

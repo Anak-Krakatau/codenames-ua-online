@@ -80,7 +80,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   return (
     <header className="sticky top-0 z-30 glass-panel border-x-0 border-t-0 px-2.5 sm:px-4 py-2">
-      <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-2">
+      <div className="max-w-[1760px] mx-auto flex items-center justify-between gap-2">
         {/* Left: Brand & Invite link */}
         <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
           <div className="hidden sm:flex items-center gap-1.5 font-display font-bold text-sm tracking-wide text-white shrink-0">

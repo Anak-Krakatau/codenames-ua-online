@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X, Check, Clock, BookOpen, RotateCcw, Play } from 'lucide-react';
 import type { RoomSettings, RoomStateView, WordPackId } from '@shared/types';
 
@@ -36,13 +36,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     room.settings.timerSeconds
   );
 
+  // Sync draft state when modal opens (or live for read-only non-hosts)
+  // so incoming room:state updates (e.g. a new player joining) never wipe unsaved host changes.
+  const wasOpenRef = useRef(false);
   useEffect(() => {
-    if (open) {
+    if ((open && !wasOpenRef.current) || (open && !isHost)) {
       setSelectedPacks(room.settings.selectedPacks);
       setCustomWordsText(room.settings.customWordsText);
       setTimerSeconds(room.settings.timerSeconds);
     }
-  }, [open, room.settings]);
+    wasOpenRef.current = open;
+  }, [open, isHost, room.settings]);
 
   const customWordCount = useMemo(() => {
     if (!customWordsText.trim()) return 0;
