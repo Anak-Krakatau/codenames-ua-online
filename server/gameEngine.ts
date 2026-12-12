@@ -1,0 +1,1096 @@
+import crypto from 'crypto';
+import {
+  ActionResponse,
+  CardType,
+  CardView,
+  ChatMessage,
+  Clue,
+  ClueCount,
+  LogEntry,
+  PlayerView,
+  Role,
+  RoomSettings,
+  RoomStateView,
+  RoomStatus,
+  Team,
+  TurnPhase,
+  WinInfo,
+  WordPackId,
+} from '../shared/types';
+import { getAvailablePacks, sampleBoardWords, shuffleArray } from './words';
+
+export type SoundEffect =
+  | 'clue'
+  | 'correct'
+  | 'neutral'
+  | 'enemy'
+  | 'assassin'
+  | 'win'
+  | 'turn';
+
+interface ServerPlayer {
+  id: string;
+  sessionToken: string;
+  socketId: string | null;
+  nickname: string;
+  team: Team | null;
+  role: Role;
+  isHost: boolean;
+  connected: boolean;
+  joinedAt: number;
+}
+
+interface ServerCard {
+  id: number;
+  word: string;
+  type: CardType;
+  revealed: boolean;
+  revealedByNickname?: string;
+  suggestions: Set<string>;
+}
+
+interface ServerRoom {
+  code: string;
+  createdAt: number;
+  lastActivityAt: number;
+  status: RoomStatus;
+  settings: RoomSettings;
+  players: Map<string, ServerPlayer>; // keyed by playerId
+  cards: ServerCard[];
+  startingTeam: Team;
+  currentTurn: Team;
+  turnPhase: TurnPhase;
+  currentClue: Clue | null;
+  guessesRemaining: number | null;
+  redRemaining: number;
+  blueRemaining: number;
+  turnDeadline: number | null;
+  timerHandle: NodeJS.Timeout | null;
+  hostTransferHandle: NodeJS.Timeout | null;
+  roundSpymasterIds: Set<string>;
+  logs: LogEntry[];
+  chat: ChatMessage[];
+  winInfo: WinInfo | null;
+}
+
+const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const ALLOWED_PACKS: WordPackId[] = ['classic', 'adult18', 'itGeek', 'popCulture'];
+const ALLOWED_TIMERS = new Set<number | null>([null, 60, 90, 120]);
+
+function makeId(prefix = ''): string {
+  return `${prefix}${crypto.randomBytes(6).toString('hex')}`;
+}
+
+function normalizeWord(word: string): string {
+  return word.trim().toLocaleLowerCase('uk-UA').replace(/[’'`]/g, "'");
+}
+
+function sanitizeNickname(raw: string): string | null {
+  const cleaned = raw.trim().replace(/\s+/g, ' ');
+  if (cleaned.length < 1 || cleaned.length > 20) return null;
+  return cleaned;
+}
+
+function otherTeam(team: Team): Team {
+  return team === 'red' ? 'blue' : 'red';
+}
+
+function teamLabel(team: Team): string {
+  return team === 'red' ? 'Червоні' : 'Сині';
+}
+
+export interface EngineHooks {
+  onRoomUpdated: (roomCode: string) => void;
+  onSound: (roomCode: string, sound: SoundEffect) => void;
+  onPlayerKicked: (socketId: string, reason: string) => void;
+}
+
+export class GameEngine {
+  private rooms = new Map<string, ServerRoom>();
+  private socketToPlayer = new Map<string, { roomCode: string; playerId: string }>();
+  private hooks: EngineHooks;
+  private gcInterval: NodeJS.Timeout;
+
+  constructor(hooks: EngineHooks) {
+    this.hooks = hooks;
+    // Cleanup inactive empty rooms every 10 minutes
+    this.gcInterval = setInterval(() => this.cleanupOldRooms(), 10 * 60 * 1000);
+  }
+
+  destroy(): void {
+    clearInterval(this.gcInterval);
+    for (const room of this.rooms.values()) {
+      this.clearTimers(room);
+    }
+  }
+
+  private clearTimers(room: ServerRoom): void {
+    if (room.timerHandle) {
+      clearTimeout(room.timerHandle);
+      room.timerHandle = null;
+    }
+    if (room.hostTransferHandle) {
+      clearTimeout(room.hostTransferHandle);
+      room.hostTransferHandle = null;
+    }
+  }
+
+  private cleanupOldRooms(): void {
+    const now = Date.now();
+    const TWO_HOURS = 2 * 60 * 60 * 1000;
+    for (const [code, room] of this.rooms.entries()) {
+      const anyConnected = Array.from(room.players.values()).some((p) => p.connected);
+      if (!anyConnected && now - room.lastActivityAt > TWO_HOURS) {
+        this.clearTimers(room);
+        this.rooms.delete(code);
+      }
+    }
+  }
+
+  private generateRoomCode(): string {
+    for (let attempt = 0; attempt < 30; attempt++) {
+      let code = '';
+      for (let i = 0; i < 6; i++) {
+        code += ROOM_CODE_CHARS[Math.floor(Math.random() * ROOM_CODE_CHARS.length)];
+      }
+      if (!this.rooms.has(code)) return code;
+    }
+    return crypto.randomBytes(3).toString('hex').toUpperCase();
+  }
+
+  private addLog(
+    room: ServerRoom,
+    entry: Omit<LogEntry, 'id' | 'timestamp'>
+  ): void {
+    room.logs.push({
+      ...entry,
+      id: makeId('log_'),
+      timestamp: Date.now(),
+    });
+    if (room.logs.length > 120) {
+      room.logs = room.logs.slice(-120);
+    }
+  }
+
+  private schedulePhaseTimer(room: ServerRoom): void {
+    if (room.timerHandle) {
+      clearTimeout(room.timerHandle);
+      room.timerHandle = null;
+    }
+    room.turnDeadline = null;
+
+    if (room.status !== 'playing' || !room.settings.timerSeconds) {
+      return;
+    }
+
+    const ms = room.settings.timerSeconds * 1000;
+    room.turnDeadline = Date.now() + ms;
+    room.timerHandle = setTimeout(() => {
+      this.handleTimerExpired(room.code);
+    }, ms);
+  }
+
+  private handleTimerExpired(roomCode: string): void {
+    const room = this.rooms.get(roomCode);
+    if (!room || room.status !== 'playing') return;
+
+    const expiredTeam = room.currentTurn;
+    const phaseText =
+      room.turnPhase === 'giving_clue' ? 'на підказку' : 'на відгадування';
+
+    this.addLog(room, {
+      type: 'timer_expired',
+      team: expiredTeam,
+      message: `Час ${phaseText} команди «${teamLabel(expiredTeam)}» вичерпано. Хід переходить далі.`,
+    });
+
+    this.switchTurn(room);
+    this.hooks.onSound(room.code, 'turn');
+    this.hooks.onRoomUpdated(room.code);
+  }
+
+  private switchTurn(room: ServerRoom): void {
+    room.currentTurn = otherTeam(room.currentTurn);
+    room.turnPhase = 'giving_clue';
+    room.currentClue = null;
+    room.guessesRemaining = null;
+    for (const card of room.cards) {
+      card.suggestions.clear();
+    }
+    this.schedulePhaseTimer(room);
+  }
+
+  private getContext(socketId: string): { room: ServerRoom; player: ServerPlayer } | null {
+    const mapping = this.socketToPlayer.get(socketId);
+    if (!mapping) return null;
+    const room = this.rooms.get(mapping.roomCode);
+    if (!room) return null;
+    const player = room.players.get(mapping.playerId);
+    if (!player) return null;
+    return { room, player };
+  }
+
+  getRoomSockets(roomCode: string): Array<{ socketId: string; playerId: string }> {
+    const room = this.rooms.get(roomCode);
+    if (!room) return [];
+    const list: Array<{ socketId: string; playerId: string }> = [];
+    for (const p of room.players.values()) {
+      if (p.connected && p.socketId) {
+        list.push({ socketId: p.socketId, playerId: p.id });
+      }
+    }
+    return list;
+  }
+
+  getStateViewForPlayer(roomCode: string, playerId: string): RoomStateView | null {
+    const room = this.rooms.get(roomCode);
+    if (!room) return null;
+    const viewer = room.players.get(playerId);
+    if (!viewer) return null;
+
+    const canSeeSecretKey =
+      room.status === 'finished' ||
+      (room.status === 'playing' && viewer.role === 'spymaster');
+
+    const players: PlayerView[] = Array.from(room.players.values())
+      .sort((a, b) => a.joinedAt - b.joinedAt)
+      .map((p) => ({
+        id: p.id,
+        nickname: p.nickname,
+        team: p.team,
+        role: p.role,
+        isHost: p.isHost,
+        connected: p.connected,
+        lockedSpymasterThisRound:
+          room.status === 'playing' && room.roundSpymasterIds.has(p.id),
+      }));
+
+    const cards: CardView[] = room.cards.map((c) => ({
+      id: c.id,
+      word: c.word,
+      type: c.revealed || canSeeSecretKey ? c.type : 'hidden',
+      revealed: c.revealed,
+      revealedByNickname: c.revealedByNickname,
+      suggestions: Array.from(c.suggestions),
+    }));
+
+    return {
+      code: room.code,
+      status: room.status,
+      settings: {
+        selectedPacks: [...room.settings.selectedPacks],
+        customWordsText: room.settings.customWordsText,
+        timerSeconds: room.settings.timerSeconds,
+      },
+      players,
+      cards,
+      startingTeam: room.startingTeam,
+      currentTurn: room.currentTurn,
+      turnPhase: room.turnPhase,
+      currentClue: room.currentClue,
+      guessesRemaining: room.guessesRemaining,
+      redRemaining: room.redRemaining,
+      blueRemaining: room.blueRemaining,
+      turnDeadline: room.turnDeadline,
+      logs: room.logs,
+      chat: room.chat,
+      winInfo: room.winInfo,
+      availablePacks: getAvailablePacks(),
+      serverTime: Date.now(),
+    };
+  }
+
+  createRoom(
+    socketId: string,
+    nicknameRaw: string,
+    sessionToken: string
+  ): ActionResponse<{ code: string; playerId: string }> {
+    const nickname = sanitizeNickname(nicknameRaw);
+    if (!nickname) {
+      return { ok: false, error: 'Введи коректний нікнейм (від 1 до 20 символів).' };
+    }
+    if (!sessionToken || sessionToken.length < 8) {
+      return { ok: false, error: 'Недійсний токен сесії.' };
+    }
+
+    // Leave previous room if socket was in one
+    this.leaveRoom(socketId);
+
+    const code = this.generateRoomCode();
+    const playerId = makeId('p_');
+    const now = Date.now();
+
+    const hostPlayer: ServerPlayer = {
+      id: playerId,
+      sessionToken,
+      socketId,
+      nickname,
+      team: 'red',
+      role: 'operative',
+      isHost: true,
+      connected: true,
+      joinedAt: now,
+    };
+
+    const room: ServerRoom = {
+      code,
+      createdAt: now,
+      lastActivityAt: now,
+      status: 'lobby',
+      settings: {
+        selectedPacks: ['classic'],
+        customWordsText: '',
+        timerSeconds: null,
+      },
+      players: new Map([[playerId, hostPlayer]]),
+      cards: [],
+      startingTeam: 'red',
+      currentTurn: 'red',
+      turnPhase: 'giving_clue',
+      currentClue: null,
+      guessesRemaining: null,
+      redRemaining: 0,
+      blueRemaining: 0,
+      turnDeadline: null,
+      timerHandle: null,
+      hostTransferHandle: null,
+      roundSpymasterIds: new Set(),
+      logs: [],
+      chat: [],
+      winInfo: null,
+    };
+
+    this.addLog(room, {
+      type: 'system',
+      message: `${nickname} створив(ла) кімнату ${code}.`,
+    });
+
+    this.rooms.set(code, room);
+    this.socketToPlayer.set(socketId, { roomCode: code, playerId });
+    this.hooks.onRoomUpdated(code);
+
+    return { ok: true, data: { code, playerId } };
+  }
+
+  joinRoom(
+    socketId: string,
+    codeRaw: string,
+    nicknameRaw: string,
+    sessionToken: string
+  ): ActionResponse<{ code: string; playerId: string }> {
+    const code = codeRaw.trim().toUpperCase();
+    const room = this.rooms.get(code);
+    if (!room) {
+      return { ok: false, error: `Кімнату «${code}» не знайдено. Перевір посилання або код.` };
+    }
+
+    const nickname = sanitizeNickname(nicknameRaw);
+    if (!nickname) {
+      return { ok: false, error: 'Введи коректний нікнейм (від 1 до 20 символів).' };
+    }
+
+    // Check if already in another room on this socket
+    const prev = this.socketToPlayer.get(socketId);
+    if (prev && prev.roomCode !== code) {
+      this.leaveRoom(socketId);
+    }
+
+    room.lastActivityAt = Date.now();
+
+    // Check reconnect via sessionToken
+    let existing: ServerPlayer | undefined;
+    for (const p of room.players.values()) {
+      if (p.sessionToken === sessionToken) {
+        existing = p;
+        break;
+      }
+    }
+
+    if (existing) {
+      if (existing.socketId && existing.socketId !== socketId) {
+        this.socketToPlayer.delete(existing.socketId);
+      }
+      existing.socketId = socketId;
+      existing.connected = true;
+      existing.nickname = nickname;
+
+      // Cancel pending host transfer if host reconnected
+      if (existing.isHost && room.hostTransferHandle) {
+        clearTimeout(room.hostTransferHandle);
+        room.hostTransferHandle = null;
+      }
+
+      // Ensure someone is host if none currently
+      const hasHost = Array.from(room.players.values()).some((p) => p.isHost && p.connected);
+      if (!hasHost) {
+        for (const p of room.players.values()) p.isHost = false;
+        existing.isHost = true;
+      }
+
+      this.socketToPlayer.set(socketId, { roomCode: code, playerId: existing.id });
+      this.hooks.onRoomUpdated(code);
+      return { ok: true, data: { code, playerId: existing.id } };
+    }
+
+    // New player joining room
+    const playerId = makeId('p_');
+    const hasConnectedHost = Array.from(room.players.values()).some(
+      (p) => p.isHost && p.connected
+    );
+
+    // Auto-balance team in lobby; join as spectator if mid-game (can switch to operative anytime)
+    let defaultTeam: Team | null = null;
+    let defaultRole: Role = 'spectator';
+
+    if (room.status === 'lobby') {
+      const redCount = Array.from(room.players.values()).filter(
+        (p) => p.team === 'red'
+      ).length;
+      const blueCount = Array.from(room.players.values()).filter(
+        (p) => p.team === 'blue'
+      ).length;
+      defaultTeam = redCount <= blueCount ? 'red' : 'blue';
+      defaultRole = 'operative';
+    }
+
+    if (!hasConnectedHost) {
+      for (const p of room.players.values()) p.isHost = false;
+    }
+
+    const newPlayer: ServerPlayer = {
+      id: playerId,
+      sessionToken,
+      socketId,
+      nickname,
+      team: defaultTeam,
+      role: defaultRole,
+      isHost: !hasConnectedHost,
+      connected: true,
+      joinedAt: Date.now(),
+    };
+
+    room.players.set(playerId, newPlayer);
+    this.socketToPlayer.set(socketId, { roomCode: code, playerId });
+
+    this.addLog(room, {
+      type: 'system',
+      message: `${nickname} приєднався(лась) до кімнати.`,
+    });
+
+    this.hooks.onRoomUpdated(code);
+    return { ok: true, data: { code, playerId } };
+  }
+
+  leaveRoom(socketId: string): void {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return;
+    const { room, player } = ctx;
+
+    this.socketToPlayer.delete(socketId);
+    room.players.delete(player.id);
+    for (const card of room.cards) {
+      card.suggestions.delete(player.id);
+    }
+
+    this.addLog(room, {
+      type: 'system',
+      message: `${player.nickname} залишив(ла) кімнату.`,
+    });
+
+    if (player.isHost) {
+      this.assignNextHost(room);
+    }
+
+    room.lastActivityAt = Date.now();
+    this.hooks.onRoomUpdated(room.code);
+  }
+
+  handleDisconnect(socketId: string): void {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return;
+    const { room, player } = ctx;
+
+    this.socketToPlayer.delete(socketId);
+    if (player.socketId !== socketId) return;
+
+    player.connected = false;
+    player.socketId = null;
+    room.lastActivityAt = Date.now();
+
+    // Grace period of 10s before transferring host (prevents losing host on F5 refresh)
+    if (player.isHost) {
+      if (room.hostTransferHandle) clearTimeout(room.hostTransferHandle);
+      room.hostTransferHandle = setTimeout(() => {
+        const currentRoom = this.rooms.get(room.code);
+        if (!currentRoom) return;
+        const currentHost = Array.from(currentRoom.players.values()).find((p) => p.isHost);
+        if (!currentHost || !currentHost.connected) {
+          this.assignNextHost(currentRoom);
+          this.hooks.onRoomUpdated(currentRoom.code);
+        }
+      }, 10_000);
+    }
+
+    this.hooks.onRoomUpdated(room.code);
+  }
+
+  private assignNextHost(room: ServerRoom): void {
+    const next = Array.from(room.players.values())
+      .filter((p) => p.connected)
+      .sort((a, b) => a.joinedAt - b.joinedAt)[0];
+
+    for (const p of room.players.values()) {
+      p.isHost = false;
+    }
+
+    if (next) {
+      next.isHost = true;
+      this.addLog(room, {
+        type: 'system',
+        message: `${next.nickname} став(ла) новим хостом кімнати.`,
+      });
+    }
+  }
+
+  setRole(
+    socketId: string,
+    team: Team | null,
+    role: Role
+  ): ActionResponse {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: 'Ти не в кімнаті.' };
+    const { room, player } = ctx;
+
+    if (role === 'spectator') {
+      team = null;
+    } else if (team !== 'red' && team !== 'blue') {
+      return { ok: false, error: 'Обери команду: Червоні або Сині.' };
+    }
+
+    // Anti-peeking check: if player viewed Spymaster keycard during this active round,
+    // they cannot become an operative until the round finishes.
+    if (
+      room.status === 'playing' &&
+      role === 'operative' &&
+      room.roundSpymasterIds.has(player.id)
+    ) {
+      return {
+        ok: false,
+        error:
+          'Ти вже бачив(ла) ключ Капітана в цьому раунді, тому повернутися в оперативники можна лише в наступному раунді.',
+      };
+    }
+
+    // Only one connected spymaster per team
+    if (role === 'spymaster' && team) {
+      const existingSpymaster = Array.from(room.players.values()).find(
+        (p) => p.id !== player.id && p.team === team && p.role === 'spymaster'
+      );
+      if (existingSpymaster) {
+        if (existingSpymaster.connected) {
+          return {
+            ok: false,
+            error: `У команді «${teamLabel(team)}» вже є Капітан (${existingSpymaster.nickname}).`,
+          };
+        }
+        // Take over from disconnected spymaster
+        existingSpymaster.role = 'spectator';
+        existingSpymaster.team = null;
+      }
+
+      if (room.status === 'playing') {
+        room.roundSpymasterIds.add(player.id);
+      }
+    }
+
+    // Clear suggestions if changing team or leaving operative
+    if (player.team !== team || role !== 'operative') {
+      for (const card of room.cards) {
+        card.suggestions.delete(player.id);
+      }
+    }
+
+    player.team = team;
+    player.role = role;
+    room.lastActivityAt = Date.now();
+    this.hooks.onRoomUpdated(room.code);
+    return { ok: true };
+  }
+
+  renamePlayer(socketId: string, nicknameRaw: string): ActionResponse {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: 'Ти не в кімнаті.' };
+    const nickname = sanitizeNickname(nicknameRaw);
+    if (!nickname) {
+      return { ok: false, error: 'Нікнейм має бути від 1 до 20 символів.' };
+    }
+    ctx.player.nickname = nickname;
+    ctx.room.lastActivityAt = Date.now();
+    this.hooks.onRoomUpdated(ctx.room.code);
+    return { ok: true };
+  }
+
+  updateSettings(
+    socketId: string,
+    partial: Partial<RoomSettings>
+  ): ActionResponse {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: 'Ти не в кімнаті.' };
+    const { room, player } = ctx;
+    if (!player.isHost) {
+      return { ok: false, error: 'Тільки хост може змінювати налаштування кімнати.' };
+    }
+
+    if (partial.selectedPacks !== undefined) {
+      const valid = partial.selectedPacks.filter((p) => ALLOWED_PACKS.includes(p));
+      room.settings.selectedPacks = Array.from(new Set(valid));
+    }
+
+    if (partial.customWordsText !== undefined) {
+      room.settings.customWordsText = String(partial.customWordsText).slice(0, 8000);
+    }
+
+    if (partial.timerSeconds !== undefined) {
+      const val = partial.timerSeconds === null ? null : Number(partial.timerSeconds);
+      if (!ALLOWED_TIMERS.has(val)) {
+        return { ok: false, error: 'Недопустиме значення таймера.' };
+      }
+      room.settings.timerSeconds = val;
+      if (room.status === 'playing') {
+        this.schedulePhaseTimer(room);
+      }
+    }
+
+    room.lastActivityAt = Date.now();
+    this.hooks.onRoomUpdated(room.code);
+    return { ok: true };
+  }
+
+  shuffleTeams(socketId: string): ActionResponse {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: 'Ти не в кімнаті.' };
+    const { room, player } = ctx;
+    if (!player.isHost) {
+      return { ok: false, error: 'Тільки хост може перемішувати команди.' };
+    }
+    if (room.status === 'playing') {
+      return {
+        ok: false,
+        error: 'Перемішати команди можна в лобі або після завершення раунду.',
+      };
+    }
+
+    const activePlayers = shuffleArray(
+      Array.from(room.players.values()).filter((p) => p.connected)
+    );
+
+    activePlayers.forEach((p, idx) => {
+      p.team = idx % 2 === 0 ? 'red' : 'blue';
+      p.role = 'operative';
+    });
+
+    // Assign a spymaster per team if there are >= 2 players on that team
+    const reds = activePlayers.filter((p) => p.team === 'red');
+    const blues = activePlayers.filter((p) => p.team === 'blue');
+    if (reds.length >= 2) reds[0].role = 'spymaster';
+    if (blues.length >= 2) blues[0].role = 'spymaster';
+
+    this.addLog(room, {
+      type: 'system',
+      message: `${player.nickname} випадково перемішав(ла) команди.`,
+    });
+
+    room.lastActivityAt = Date.now();
+    this.hooks.onRoomUpdated(room.code);
+    return { ok: true };
+  }
+
+  kickPlayer(socketId: string, targetPlayerId: string): ActionResponse {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: 'Ти не в кімнаті.' };
+    const { room, player } = ctx;
+    if (!player.isHost) {
+      return { ok: false, error: 'Тільки хост може вилучати гравців.' };
+    }
+    if (targetPlayerId === player.id) {
+      return { ok: false, error: 'Не можна вилучити самого себе.' };
+    }
+
+    const target = room.players.get(targetPlayerId);
+    if (!target) {
+      return { ok: false, error: 'Гравця не знайдено.' };
+    }
+
+    room.players.delete(targetPlayerId);
+    for (const card of room.cards) {
+      card.suggestions.delete(targetPlayerId);
+    }
+
+    if (target.socketId) {
+      this.socketToPlayer.delete(target.socketId);
+      this.hooks.onPlayerKicked(
+        target.socketId,
+        'Хост вилучив тебе з кімнати.'
+      );
+    }
+
+    this.addLog(room, {
+      type: 'system',
+      message: `Хост вилучив гравця ${target.nickname}.`,
+    });
+
+    room.lastActivityAt = Date.now();
+    this.hooks.onRoomUpdated(room.code);
+    return { ok: true };
+  }
+
+  startGame(socketId: string, resetRoles = false): ActionResponse {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: 'Ти не в кімнаті.' };
+    const { room, player } = ctx;
+    if (!player.isHost) {
+      return { ok: false, error: 'Тільки хост може почати або перезапустити гру.' };
+    }
+
+    const sampled = sampleBoardWords(
+      room.settings.selectedPacks,
+      room.settings.customWordsText,
+      25
+    );
+    if (!sampled.ok) {
+      return { ok: false, error: sampled.error };
+    }
+
+    if (resetRoles) {
+      for (const p of room.players.values()) {
+        if (p.role === 'spymaster') {
+          p.role = 'operative';
+        }
+      }
+    }
+
+    const startingTeam: Team = Math.random() < 0.5 ? 'red' : 'blue';
+    const secondTeam = otherTeam(startingTeam);
+
+    const cardTypes: CardType[] = shuffleArray([
+      ...Array<CardType>(9).fill(startingTeam),
+      ...Array<CardType>(8).fill(secondTeam),
+      ...Array<CardType>(7).fill('neutral'),
+      'assassin',
+    ]);
+
+    room.cards = sampled.words.map((word, idx) => ({
+      id: idx,
+      word,
+      type: cardTypes[idx],
+      revealed: false,
+      suggestions: new Set<string>(),
+    }));
+
+    room.status = 'playing';
+    room.startingTeam = startingTeam;
+    room.currentTurn = startingTeam;
+    room.turnPhase = 'giving_clue';
+    room.currentClue = null;
+    room.guessesRemaining = null;
+    room.redRemaining = startingTeam === 'red' ? 9 : 8;
+    room.blueRemaining = startingTeam === 'blue' ? 9 : 8;
+    room.winInfo = null;
+    room.roundSpymasterIds = new Set(
+      Array.from(room.players.values())
+        .filter((p) => p.role === 'spymaster')
+        .map((p) => p.id)
+    );
+
+    this.addLog(room, {
+      type: 'system',
+      team: startingTeam,
+      message: `Нова гра почалася! Першими ходять «${teamLabel(startingTeam)}» (9 карток).`,
+    });
+
+    this.schedulePhaseTimer(room);
+    room.lastActivityAt = Date.now();
+    this.hooks.onSound(room.code, 'turn');
+    this.hooks.onRoomUpdated(room.code);
+    return { ok: true };
+  }
+
+  submitClue(
+    socketId: string,
+    wordRaw: string,
+    count: ClueCount
+  ): ActionResponse {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: 'Ти не в кімнаті.' };
+    const { room, player } = ctx;
+
+    if (room.status !== 'playing') {
+      return { ok: false, error: 'Гра зараз не активна.' };
+    }
+    if (room.turnPhase !== 'giving_clue') {
+      return { ok: false, error: 'Підказку на цей хід уже дано.' };
+    }
+    if (player.role !== 'spymaster' || player.team !== room.currentTurn) {
+      return { ok: false, error: 'Зараз підказку дає Капітан активної команди.' };
+    }
+
+    const word = wordRaw.trim();
+    if (!word) {
+      return { ok: false, error: 'Введи слово-підказку.' };
+    }
+    if (/\s/.test(word)) {
+      return { ok: false, error: 'Підказка має складатися з одного слова (без пробілів).' };
+    }
+    if (word.length > 32) {
+      return { ok: false, error: 'Слово-підказка занадто довге (макс. 32 символи).' };
+    }
+
+    const normClue = normalizeWord(word);
+    const conflictCard = room.cards.find(
+      (c) => !c.revealed && normalizeWord(c.word) === normClue
+    );
+    if (conflictCard) {
+      return {
+        ok: false,
+        error: `Не можна використовувати слово «${conflictCard.word}», яке є серед невідкритих на полі.`,
+      };
+    }
+
+    if (
+      count !== 'unlimited' &&
+      (!Number.isInteger(count) || count < 0 || count > 9)
+    ) {
+      return { ok: false, error: 'Обери число від 0 до 9 або ∞.' };
+    }
+
+    const clue: Clue = {
+      id: makeId('clue_'),
+      word: word.toLocaleUpperCase('uk-UA'),
+      count,
+      team: room.currentTurn,
+      spymasterNickname: player.nickname,
+      timestamp: Date.now(),
+    };
+
+    room.currentClue = clue;
+    room.turnPhase = 'guessing';
+    room.guessesRemaining =
+      count === 'unlimited' || count === 0 ? null : count + 1;
+
+    for (const card of room.cards) {
+      card.suggestions.clear();
+    }
+
+    const countDisplay = count === 'unlimited' ? '∞' : String(count);
+    this.addLog(room, {
+      type: 'clue',
+      team: room.currentTurn,
+      message: `${player.nickname} (${teamLabel(room.currentTurn)}): «${clue.word}» — ${countDisplay}`,
+    });
+
+    this.schedulePhaseTimer(room);
+    room.lastActivityAt = Date.now();
+    this.hooks.onSound(room.code, 'clue');
+    this.hooks.onRoomUpdated(room.code);
+    return { ok: true };
+  }
+
+  toggleSuggestion(socketId: string, cardId: number): ActionResponse {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: 'Ти не в кімнаті.' };
+    const { room, player } = ctx;
+
+    if (room.status !== 'playing' || room.turnPhase !== 'guessing') {
+      return { ok: false, error: 'Зараз не фаза відгадування.' };
+    }
+    if (player.role !== 'operative' || player.team !== room.currentTurn) {
+      return { ok: false, error: 'Обирати картки можуть лише оперативники активної команди.' };
+    }
+
+    const card = room.cards[cardId];
+    if (!card || card.revealed) {
+      return { ok: false, error: 'Ця картка вже відкрита.' };
+    }
+
+    if (card.suggestions.has(player.id)) {
+      card.suggestions.delete(player.id);
+    } else {
+      card.suggestions.add(player.id);
+    }
+
+    room.lastActivityAt = Date.now();
+    this.hooks.onRoomUpdated(room.code);
+    return { ok: true };
+  }
+
+  revealCard(socketId: string, cardId: number): ActionResponse {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: 'Ти не в кімнаті.' };
+    const { room, player } = ctx;
+
+    if (room.status !== 'playing' || room.turnPhase !== 'guessing') {
+      return { ok: false, error: 'Зараз не фаза відгадування.' };
+    }
+    if (player.role !== 'operative' || player.team !== room.currentTurn) {
+      return { ok: false, error: 'Відкривати картки можуть лише оперативники активної команди.' };
+    }
+
+    const card = room.cards[cardId];
+    if (!card || card.revealed) {
+      return { ok: false, error: 'Ця картка вже відкрита.' };
+    }
+
+    card.revealed = true;
+    card.revealedByNickname = player.nickname;
+    card.suggestions.clear();
+
+    const activeTeam = room.currentTurn;
+    const enemyTeam = otherTeam(activeTeam);
+
+    if (card.type === 'red') room.redRemaining = Math.max(0, room.redRemaining - 1);
+    if (card.type === 'blue') room.blueRemaining = Math.max(0, room.blueRemaining - 1);
+
+    const cardTypeLabel: Record<CardType, string> = {
+      red: 'Червоний агент',
+      blue: 'Синій агент',
+      neutral: 'Мирний житель',
+      assassin: 'УБИВЦЯ',
+    };
+
+    this.addLog(room, {
+      type: 'reveal',
+      team: activeTeam,
+      cardType: card.type,
+      message: `${player.nickname} відкрив(ла) «${card.word}» — ${cardTypeLabel[card.type]}`,
+    });
+
+    // 1. Assassin -> immediate loss
+    if (card.type === 'assassin') {
+      room.status = 'finished';
+      room.winInfo = {
+        winner: enemyTeam,
+        reason: 'assassin',
+        assassinRevealedBy: activeTeam,
+      };
+      this.clearPhaseTimerOnly(room);
+      this.addLog(room, {
+        type: 'win',
+        team: enemyTeam,
+        message: `Команда «${teamLabel(activeTeam)}» натрапила на Вбивцю! Перемогли «${teamLabel(enemyTeam)}»!`,
+      });
+      this.hooks.onSound(room.code, 'assassin');
+      this.hooks.onRoomUpdated(room.code);
+      return { ok: true };
+    }
+
+    // 2. Check if either team reached 0 remaining cards
+    if (room.redRemaining === 0 || room.blueRemaining === 0) {
+      const winner: Team = room.redRemaining === 0 ? 'red' : 'blue';
+      room.status = 'finished';
+      room.winInfo = {
+        winner,
+        reason: 'all_cards',
+      };
+      this.clearPhaseTimerOnly(room);
+      this.addLog(room, {
+        type: 'win',
+        team: winner,
+        message: `Усі агенти команди «${teamLabel(winner)}» розкриті! Перемога!`,
+      });
+      this.hooks.onSound(room.code, 'win');
+      this.hooks.onRoomUpdated(room.code);
+      return { ok: true };
+    }
+
+    // 3. Correct guess
+    if (card.type === activeTeam) {
+      this.hooks.onSound(room.code, 'correct');
+      if (room.guessesRemaining !== null) {
+        room.guessesRemaining -= 1;
+        if (room.guessesRemaining <= 0) {
+          this.addLog(room, {
+            type: 'turn_end',
+            team: activeTeam,
+            message: `Спроби команди «${teamLabel(activeTeam)}» вичерпано. Хід переходить до «${teamLabel(enemyTeam)}».`,
+          });
+          this.switchTurn(room);
+        }
+      }
+    } else if (card.type === 'neutral') {
+      this.hooks.onSound(room.code, 'neutral');
+      this.switchTurn(room);
+    } else {
+      this.hooks.onSound(room.code, 'enemy');
+      this.switchTurn(room);
+    }
+
+    room.lastActivityAt = Date.now();
+    this.hooks.onRoomUpdated(room.code);
+    return { ok: true };
+  }
+
+  private clearPhaseTimerOnly(room: ServerRoom): void {
+    if (room.timerHandle) {
+      clearTimeout(room.timerHandle);
+      room.timerHandle = null;
+    }
+    room.turnDeadline = null;
+  }
+
+  endTurn(socketId: string): ActionResponse {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: 'Ти не в кімнаті.' };
+    const { room, player } = ctx;
+
+    if (room.status !== 'playing' || room.turnPhase !== 'guessing') {
+      return { ok: false, error: 'Завершити хід можна лише під час відгадування.' };
+    }
+    if (player.role !== 'operative' || player.team !== room.currentTurn) {
+      return { ok: false, error: 'Завершити хід можуть лише оперативники активної команди.' };
+    }
+
+    const endedTeam = room.currentTurn;
+    this.addLog(room, {
+      type: 'turn_end',
+      team: endedTeam,
+      message: `${player.nickname} завершив(ла) хід команди «${teamLabel(endedTeam)}».`,
+    });
+
+    this.switchTurn(room);
+    room.lastActivityAt = Date.now();
+    this.hooks.onSound(room.code, 'turn');
+    this.hooks.onRoomUpdated(room.code);
+    return { ok: true };
+  }
+
+  sendChat(socketId: string, textRaw: string): ActionResponse {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: 'Ти не в кімнаті.' };
+    const { room, player } = ctx;
+
+    const text = textRaw.trim();
+    if (!text) return { ok: false, error: 'Повідомлення порожнє.' };
+    if (text.length > 280) {
+      return { ok: false, error: 'Повідомлення занадто довге (макс. 280 символів).' };
+    }
+
+    const msg: ChatMessage = {
+      id: makeId('msg_'),
+      playerId: player.id,
+      nickname: player.nickname,
+      team: player.team,
+      role: player.role,
+      text,
+      timestamp: Date.now(),
+    };
+
+    room.chat.push(msg);
+    if (room.chat.length > 100) {
+      room.chat = room.chat.slice(-100);
+    }
+
+    room.lastActivityAt = Date.now();
+    this.hooks.onRoomUpdated(room.code);
+    return { ok: true };
+  }
+}

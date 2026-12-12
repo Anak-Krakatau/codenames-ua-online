@@ -1,0 +1,100 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    min-height: 100dvh;
+    background-color: #060811;
+    color: #f1f5f9;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    overflow-x: hidden;
+    background-image:
+      radial-gradient(circle at 12% 15%, rgba(255, 46, 84, 0.11), transparent 36%),
+      radial-gradient(circle at 88% 18%, rgba(0, 180, 255, 0.11), transparent 36%),
+      radial-gradient(circle at 50% 95%, rgba(99, 102, 241, 0.08), transparent 42%);
+    background-attachment: fixed;
+  }
+}
+
+@layer components {
+  .glass-panel {
+    @apply bg-obsidian-900/75 backdrop-blur-xl border border-white/10 shadow-glass;
+  }
+
+  .glass-panel-subtle {
+    @apply bg-obsidian-900/55 backdrop-blur-md border border-white/10;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 font-semibold text-white
+           bg-gradient-to-r from-neonBlue-600 to-indigo-600 hover:from-neonBlue-500 hover:to-indigo-500
+           border border-neonBlue-400/30 shadow-neon-blue transition-all active:scale-[0.98]
+           disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none;
+  }
+
+  .btn-red {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 font-semibold text-white
+           bg-gradient-to-r from-neonRed-600 to-rose-600 hover:from-neonRed-500 hover:to-rose-500
+           border border-neonRed-400/35 shadow-neon-red transition-all active:scale-[0.98]
+           disabled:opacity-45 disabled:cursor-not-allowed;
+  }
+
+  .btn-blue {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 font-semibold text-white
+           bg-gradient-to-r from-neonBlue-600 to-cyan-600 hover:from-neonBlue-500 hover:to-cyan-500
+           border border-neonBlue-400/35 shadow-neon-blue transition-all active:scale-[0.98]
+           disabled:opacity-45 disabled:cursor-not-allowed;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 font-medium text-slate-200
+           bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/20
+           transition-all active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed;
+  }
+}
+
+/* Custom thin dark scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(11, 15, 30, 0.5);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.22);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.4);
+}
+
+/* Responsive card word typography for 5-column mobile screens */
+.codename-word {
+  font-size: clamp(9.5px, 2.55vw, 14px);
+  line-height: 1.12;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  hyphens: auto;
+}
+
+@media (min-width: 640px) {
+  .codename-word {
+    font-size: clamp(11.5px, 1.45vw, 15px);
+  }
+}
+
+/* Safe area padding for iOS/Android bottom nav */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
