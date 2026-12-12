@@ -124,30 +124,53 @@ export const TopBar: React.FC<TopBarProps> = ({
         {/* Center: Live Scoreboard + Timer */}
         <div className="flex items-center gap-1.5 sm:gap-2.5">
           {room.status !== 'lobby' && (
-            <div className="flex items-center rounded-xl bg-obsidian-950/90 border border-white/10 p-1 gap-1">
+            <div
+              className="flex items-center rounded-xl bg-obsidian-950/90 border border-white/10 p-1 gap-1"
+              title={`Вгадано карток — Червоні: ${room.redFound}/${room.redTotal} (зал. ${room.redRemaining}) • Сині: ${room.blueFound}/${room.blueTotal} (зал. ${room.blueRemaining})`}
+            >
               <div
-                className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg font-mono font-bold text-sm transition ${
+                key={`red-${room.redFound}`}
+                className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-0.5 rounded-lg font-mono font-bold text-xs sm:text-sm transition animate-cardPop ${
                   room.status === 'playing' && room.currentTurn === 'red'
                     ? 'bg-neonRed-500/25 text-neonRed-400 ring-1 ring-neonRed-400/60 shadow-neon-red'
-                    : 'text-neonRed-400/80'
+                    : 'text-neonRed-400/85'
                 }`}
               >
-                <span className="w-2 h-2 rounded-full bg-neonRed-500" />
-                <span>{room.redRemaining}</span>
+                <span className="w-2 h-2 rounded-full bg-neonRed-500 shrink-0" />
+                <span>
+                  {room.redFound}
+                  <span className="text-[10px] sm:text-xs opacity-60">/{room.redTotal}</span>
+                </span>
               </div>
 
               <span className="text-slate-600 text-xs font-mono">:</span>
 
               <div
-                className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg font-mono font-bold text-sm transition ${
+                key={`blue-${room.blueFound}`}
+                className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-0.5 rounded-lg font-mono font-bold text-xs sm:text-sm transition animate-cardPop ${
                   room.status === 'playing' && room.currentTurn === 'blue'
                     ? 'bg-neonBlue-500/25 text-neonBlue-400 ring-1 ring-neonBlue-400/60 shadow-neon-blue'
-                    : 'text-neonBlue-400/80'
+                    : 'text-neonBlue-400/85'
                 }`}
               >
-                <span>{room.blueRemaining}</span>
-                <span className="w-2 h-2 rounded-full bg-neonBlue-500" />
+                <span>
+                  {room.blueFound}
+                  <span className="text-[10px] sm:text-xs opacity-60">/{room.blueTotal}</span>
+                </span>
+                <span className="w-2 h-2 rounded-full bg-neonBlue-500 shrink-0" />
               </div>
+            </div>
+          )}
+
+          {room.redWins + room.blueWins > 0 && (
+            <div
+              className="hidden sm:flex items-center gap-1 px-2 py-1 rounded-lg bg-white/5 border border-white/10 text-[11px] font-mono text-slate-300"
+              title="Рахунок за раундами (Червоні : Сині)"
+            >
+              <span>🏆</span>
+              <span className="text-neonRed-400 font-bold">{room.redWins}</span>
+              <span className="text-slate-500">:</span>
+              <span className="text-neonBlue-400 font-bold">{room.blueWins}</span>
             </div>
           )}
 

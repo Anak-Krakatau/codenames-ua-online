@@ -64,6 +64,8 @@ interface ServerRoom {
   guessesRemaining: number | null;
   redRemaining: number;
   blueRemaining: number;
+  redWins: number;
+  blueWins: number;
   turnDeadline: number | null;
   timerHandle: NodeJS.Timeout | null;
   hostTransferHandle: NodeJS.Timeout | null;
@@ -274,6 +276,13 @@ export class GameEngine {
       suggestions: Array.from(c.suggestions),
     }));
 
+    const redTotal = room.cards.filter((c) => c.type === 'red').length;
+    const blueTotal = room.cards.filter((c) => c.type === 'blue').length;
+    const redRemaining = room.cards.filter((c) => c.type === 'red' && !c.revealed).length;
+    const blueRemaining = room.cards.filter((c) => c.type === 'blue' && !c.revealed).length;
+    const redFound = redTotal - redRemaining;
+    const blueFound = blueTotal - blueRemaining;
+
     return {
       code: room.code,
       status: room.status,
@@ -289,8 +298,14 @@ export class GameEngine {
       turnPhase: room.turnPhase,
       currentClue: room.currentClue,
       guessesRemaining: room.guessesRemaining,
-      redRemaining: room.redRemaining,
-      blueRemaining: room.blueRemaining,
+      redRemaining,
+      blueRemaining,
+      redTotal,
+      blueTotal,
+      redFound,
+      blueFound,
+      redWins: room.redWins,
+      blueWins: room.blueWins,
       turnDeadline: room.turnDeadline,
       logs: room.logs,
       chat: room.chat,
@@ -351,6 +366,8 @@ export class GameEngine {
       guessesRemaining: null,
       redRemaining: 0,
       blueRemaining: 0,
+      redWins: 0,
+      blueWins: 0,
       turnDeadline: null,
       timerHandle: null,
       hostTransferHandle: null,
@@ -947,8 +964,8 @@ export class GameEngine {
     const activeTeam = room.currentTurn;
     const enemyTeam = otherTeam(activeTeam);
 
-    if (card.type === 'red') room.redRemaining = Math.max(0, room.redRemaining - 1);
-    if (card.type === 'blue') room.blueRemaining = Math.max(0, room.blueRemaining - 1);
+    room.redRemaining = room.cards.filter((c) => c.type === 'red' && !c.revealed).length;
+    room.blueRemaining = room.cards.filter((c) => c.type === 'blue' && !c.revealed).length;
 
     const cardTypeLabel: Record<CardType, string> = {
       red: 'Червоний агент',
@@ -967,6 +984,8 @@ export class GameEngine {
     // 1. Assassin -> immediate loss
     if (card.type === 'assassin') {
       room.status = 'finished';
+      if (enemyTeam === 'red') room.redWins += 1;
+      else room.blueWins += 1;
       room.winInfo = {
         winner: enemyTeam,
         reason: 'assassin',
@@ -987,6 +1006,8 @@ export class GameEngine {
     if (room.redRemaining === 0 || room.blueRemaining === 0) {
       const winner: Team = room.redRemaining === 0 ? 'red' : 'blue';
       room.status = 'finished';
+      if (winner === 'red') room.redWins += 1;
+      else room.blueWins += 1;
       room.winInfo = {
         winner,
         reason: 'all_cards',

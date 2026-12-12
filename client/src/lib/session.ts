@@ -11,10 +11,10 @@ function generateToken(): string {
 
 export function getOrCreateSessionToken(): string {
   try {
-    let token = localStorage.getItem(TOKEN_KEY);
+    let token = sessionStorage.getItem(TOKEN_KEY);
     if (!token || token.length < 8) {
       token = generateToken();
-      localStorage.setItem(TOKEN_KEY, token);
+      sessionStorage.setItem(TOKEN_KEY, token);
     }
     return token;
   } catch {

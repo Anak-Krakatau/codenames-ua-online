@@ -66,8 +66,14 @@ export const TeamPanel: React.FC<TeamPanelProps> = ({
             </h3>
           </div>
           {room.status !== 'lobby' && (
-            <span className={`text-xs font-mono font-bold px-2 py-0.5 rounded-md border ${pillBg}`}>
-              {isRed ? room.redRemaining : room.blueRemaining}
+            <span
+              className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded-md border ${pillBg}`}
+              title={`Вгадано ${isRed ? room.redFound : room.blueFound} із ${isRed ? room.redTotal : room.blueTotal}, залишилось ${isRed ? room.redRemaining : room.blueRemaining}`}
+            >
+              {isRed ? `${room.redFound}/${room.redTotal}` : `${room.blueFound}/${room.blueTotal}`}
+              <span className="opacity-70 font-normal ml-1">
+                (зал. {isRed ? room.redRemaining : room.blueRemaining})
+              </span>
             </span>
           )}
         </div>

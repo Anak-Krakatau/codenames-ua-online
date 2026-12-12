@@ -97,6 +97,12 @@ export interface RoomStateView {
   guessesRemaining: number | null; // null = unlimited (0 or ∞)
   redRemaining: number;
   blueRemaining: number;
+  redTotal: number;
+  blueTotal: number;
+  redFound: number;
+  blueFound: number;
+  redWins: number;
+  blueWins: number;
   turnDeadline: number | null; // epoch ms when current phase expires
   logs: LogEntry[];
   chat: ChatMessage[];
