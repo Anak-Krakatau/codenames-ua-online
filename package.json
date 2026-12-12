@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "description": "Онлайн настільна гра Кодові Імена (Codenames) з кімнатами за посиланням",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "dev": "concurrently -k -n server,client -c cyan,magenta \"npm run dev:server\" \"npm run dev:client\"",
     "dev:server": "tsx watch server/index.ts",
