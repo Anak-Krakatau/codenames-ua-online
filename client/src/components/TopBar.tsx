@@ -88,10 +88,16 @@ export const TopBar: React.FC<TopBarProps> = ({
       <div className="max-w-[1760px] mx-auto flex items-center justify-between gap-2">
         {/* Left: Brand & Invite link */}
         <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
-          <div className="hidden sm:flex items-center gap-1.5 font-display font-bold text-sm tracking-wide text-white shrink-0">
+          <button
+            type="button"
+            onClick={onLeaveRoom}
+            title="На стартову сторінку"
+            aria-label="На стартову сторінку"
+            className="hidden sm:flex items-center gap-1.5 font-display font-bold text-sm tracking-wide text-white hover:text-neonBlue-300 transition active:scale-95 shrink-0 cursor-pointer rounded-lg px-1.5 py-1 -ml-1.5 hover:bg-white/5"
+          >
             <Shield className="w-4 h-4 text-neonBlue-400" />
             <span>КОДОВІ ІМЕНА</span>
-          </div>
+          </button>
 
           <button
             onClick={handleCopyInvite}

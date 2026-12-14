@@ -37,7 +37,15 @@ export const JoinModal: React.FC<JoinModalProps> = ({
             <span>КІМНАТА {roomCode}</span>
           </div>
           <h2 className="font-display text-2xl font-bold text-white">
-            Вхід у гру «Кодові імена»
+            Вхід у гру{' '}
+            <button
+              type="button"
+              onClick={onGoHome}
+              title="На стартову сторінку"
+              className="hover:text-neonBlue-300 transition cursor-pointer"
+            >
+              «Кодові імена»
+            </button>
           </h2>
           <p className="text-xs text-slate-400">
             Введи свій нікнейм, щоб приєднатися до друзів
