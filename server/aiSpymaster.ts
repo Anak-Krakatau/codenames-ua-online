@@ -83,7 +83,7 @@ function getThinkingLevel(): 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' {
   if (raw === 'minimal' || raw === 'low' || raw === 'medium' || raw === 'high' || raw === 'xhigh') {
     return raw;
   }
-  return 'minimal';
+  return 'low';
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
@@ -104,13 +104,13 @@ async function callGeminiForClues(
   const maxCount = Math.min(3, Math.max(1, req.teamWords.length));
 
   const systemInstruction = [
-    'Ти — кмітливий Капітан у грі «Кодові імена» (Codenames) українською.',
-    'Поверни JSON із масивом candidates (рівно 3 різні підказки від найкращої до найбезпечнішої).',
+    'Ти — кмітливий і дотепний Капітан у грі «Кодові імена» (Codenames) українською.',
+    'Поверни JSON із масивом candidates (рівно 3 різні підказки від найвлучнішої до найбезпечнішої).',
     'Правила для кожної підказки:',
     '1. ОДНЕ українське слово без пробілів/цифр (бажано іменник або прикметник).',
     '2. ЗАБОРОНЕНО слова з поля, спільнокореневі до невідкритих слів і вже використані підказки.',
-    '3. ЖОДНОГО зв’язку зі словом УБИВЦІ; уникай слів суперника.',
-    `4. count від 1 до ${maxCount}: об’єднуй 2–3 свої слова, якщо безпечно, інакше 1.`,
+    '3. ЖОДНОГО зв’язку зі словом УБИВЦІ; уникай слів суперника та мирних.',
+    `4. count від 1 до ${maxCount}: шукай влучні, неочевидні зв’язки одразу на 2–3 свої слова; якщо ризиковано — давай чітку підказку на 1 слово.`,
   ].join('\n');
 
   const prompt = [
@@ -134,7 +134,7 @@ async function callGeminiForClues(
       store: false,
       generation_config: {
         thinking_level: getThinkingLevel(),
-        max_output_tokens: 256,
+        max_output_tokens: 512,
       },
       response_format: {
         type: 'text',
@@ -164,7 +164,7 @@ async function callGeminiForClues(
         },
       },
     }),
-    8000,
+    12000,
     model
   );
 
