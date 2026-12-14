@@ -67,81 +67,134 @@ function cleanSingleWord(raw: string): string {
   return stripped.trim();
 }
 
-async function callGeminiForClue(
-  req: BotClueRequest,
-  model: string,
-  extraWarning = ''
-): Promise<{ word: string; count: number } | null> {
+let cachedClient: { apiKey: string; ai: GoogleGenAI } | null = null;
+
+function getClient(): GoogleGenAI | null {
   const apiKey = getApiKey();
   if (!apiKey) return null;
+  if (!cachedClient || cachedClient.apiKey !== apiKey) {
+    cachedClient = { apiKey, ai: new GoogleGenAI({ apiKey }) };
+  }
+  return cachedClient.ai;
+}
 
-  const ai = new GoogleGenAI({ apiKey });
+function getThinkingLevel(): 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' {
+  const raw = process.env.GEMINI_THINKING_LEVEL?.trim().toLowerCase();
+  if (raw === 'minimal' || raw === 'low' || raw === 'medium' || raw === 'high' || raw === 'xhigh') {
+    return raw;
+  }
+  return 'minimal';
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: NodeJS.Timeout;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Timeout after ${ms}ms (${label})`)), ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer));
+}
+
+async function callGeminiForClues(
+  req: BotClueRequest,
+  model: string
+): Promise<Array<{ word: string; count: number }>> {
+  const ai = getClient();
+  if (!ai) return [];
+
   const maxCount = Math.min(3, Math.max(1, req.teamWords.length));
 
   const systemInstruction = [
-    'Ти — геніальний, кмітливий і веселий Капітан у настільній грі «Кодові імена» (Codenames) українською мовою.',
-    'Твоє завдання — дати ОДНЕ слово-підказку українською мовою та число count (скільки слів ТВОЄЇ команди воно об’єднує).',
-    'КРИТИЧНІ ПРАВИЛА:',
-    '1. Підказка має бути ОДНИМ словом (без пробілів, без цифр, бажано іменник або прикметник в називному відмінку).',
-    '2. ЗАБОРОНЕНО використовувати будь-яке слово з поля або спільнокореневі слова до невідкритих слів на полі.',
-    '3. КАТЕГОРИЧНО уникай асоціацій зі словом УБИВЦІ та словами суперників.',
-    '4. Прагни об’єднати 2 слова (або 3, якщо зв’язок очевидний і безпечний). Якщо об’єднати 2 небезпечно — сміливо давай підказку на 1 слово.',
-    '5. Не повторюй раніше використані підказки.',
-    '6. Відповідай виключно JSON-об’єктом з полями word та count.',
+    'Ти — кмітливий Капітан у грі «Кодові імена» (Codenames) українською.',
+    'Поверни JSON із масивом candidates (рівно 3 різні підказки від найкращої до найбезпечнішої).',
+    'Правила для кожної підказки:',
+    '1. ОДНЕ українське слово без пробілів/цифр (бажано іменник або прикметник).',
+    '2. ЗАБОРОНЕНО слова з поля, спільнокореневі до невідкритих слів і вже використані підказки.',
+    '3. ЖОДНОГО зв’язку зі словом УБИВЦІ; уникай слів суперника.',
+    `4. count від 1 до ${maxCount}: об’єднуй 2–3 свої слова, якщо безпечно, інакше 1.`,
   ].join('\n');
 
   const prompt = [
-    `Твоя команда: ${req.team === 'red' ? 'ЧЕРВОНІ' : 'СИНІ'}.`,
-    `СЛОВА ТВОЄЇ КОМАНДИ (треба вгадати): ${req.teamWords.join(', ')}`,
-    `СЛОВА СУПЕРНИКА (уникати!): ${req.enemyWords.join(', ') || 'немає'}`,
-    `МИРНІ СЛОВА (уникати): ${req.neutralWords.join(', ') || 'немає'}`,
-    `СЛОВО УБИВЦІ (СМЕРТЕЛЬНО НЕБЕЗПЕЧНО — НІЯКОГО ЗВ’ЯЗКУ!): ${req.assassinWord || 'немає'}`,
+    `Команда: ${req.team === 'red' ? 'ЧЕРВОНІ' : 'СИНІ'}.`,
+    `Свої: ${req.teamWords.join(', ')}`,
+    `Суперник: ${req.enemyWords.join(', ') || 'немає'}`,
+    `Мирні: ${req.neutralWords.join(', ') || 'немає'}`,
+    `УБИВЦЯ: ${req.assassinWord || 'немає'}`,
     req.previousClues.length > 0
-      ? `Вже використані підказки (не повторювати): ${req.previousClues.join(', ')}`
+      ? `Вже були: ${req.previousClues.join(', ')}`
       : '',
-    `Дай підказку: 1 українське слово і count від 1 до ${maxCount}.`,
-    extraWarning,
   ]
     .filter(Boolean)
     .join('\n');
 
-  const interaction = await ai.interactions.create({
-    model,
-    system_instruction: systemInstruction,
-    input: prompt,
-    store: false,
-    response_format: {
-      type: 'text',
-      mime_type: 'application/json',
-      schema: {
-        type: 'object',
-        properties: {
-          word: {
-            type: 'string',
-            description: 'Одне українське слово-підказка без пробілів',
-          },
-          count: {
-            type: 'integer',
-            description: `Кількість слів твоєї команди від 1 до ${maxCount}`,
-          },
-        },
-        required: ['word', 'count'],
+  const interaction = await withTimeout(
+    ai.interactions.create({
+      model,
+      system_instruction: systemInstruction,
+      input: prompt,
+      store: false,
+      generation_config: {
+        thinking_level: getThinkingLevel(),
+        max_output_tokens: 256,
       },
-    },
-  });
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            candidates: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  word: {
+                    type: 'string',
+                    description: 'Одне українське слово-підказка без пробілів',
+                  },
+                  count: {
+                    type: 'integer',
+                    description: `Кількість слів твоєї команди від 1 до ${maxCount}`,
+                  },
+                },
+                required: ['word', 'count'],
+              },
+            },
+          },
+          required: ['candidates'],
+        },
+      },
+    }),
+    8000,
+    model
+  );
 
   const text = interaction.output_text?.trim();
-  if (!text) return null;
+  if (!text) return [];
 
-  const parsed = JSON.parse(text) as { word?: unknown; count?: unknown };
-  const word = cleanSingleWord(String(parsed.word ?? ''));
-  const rawCount = Number(parsed.count);
-  const count = Number.isFinite(rawCount)
-    ? Math.max(1, Math.min(req.teamWords.length, Math.round(rawCount)))
-    : 1;
+  const parsed = JSON.parse(text) as {
+    candidates?: Array<{ word?: unknown; count?: unknown }>;
+    word?: unknown;
+    count?: unknown;
+  };
 
-  if (!word) return null;
-  return { word, count };
+  const rawList = Array.isArray(parsed.candidates)
+    ? parsed.candidates
+    : parsed.word !== undefined
+      ? [{ word: parsed.word, count: parsed.count }]
+      : [];
+
+  const results: Array<{ word: string; count: number }> = [];
+  for (const item of rawList) {
+    const word = cleanSingleWord(String(item?.word ?? ''));
+    if (!word) continue;
+    const rawCount = Number(item?.count);
+    const count = Number.isFinite(rawCount)
+      ? Math.max(1, Math.min(req.teamWords.length, Math.round(rawCount)))
+      : 1;
+    results.push({ word, count });
+  }
+
+  return results;
 }
 
 // Offline thematic clue bank so Bot Captain still works smoothly even without GEMINI_API_KEY
@@ -226,23 +279,15 @@ export async function generateBotClue(req: BotClueRequest): Promise<BotClueResul
     );
 
     for (const model of modelsToTry) {
-      let extraWarning = '';
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          const result = await callGeminiForClue(req, model, extraWarning);
-          if (
-            result &&
-            isClueValid(result.word, req.allUnrevealedWords, req.previousClues)
-          ) {
-            return { word: result.word, count: result.count, source: 'gemini' };
+      try {
+        const candidates = await callGeminiForClues(req, model);
+        for (const candidate of candidates) {
+          if (isClueValid(candidate.word, req.allUnrevealedWords, req.previousClues)) {
+            return { word: candidate.word, count: candidate.count, source: 'gemini' };
           }
-          if (result) {
-            extraWarning = `Попередній варіант «${result.word}» не підходить (збігається зі словом на полі, вже був використаний або містить пробіли). Обери зовсім інше одне слово!`;
-          }
-        } catch (err) {
-          console.error(`[AI Spymaster] Gemini call failed (${model}):`, err);
-          break; // try next model
         }
+      } catch (err) {
+        console.error(`[AI Spymaster] Gemini call failed (${model}):`, err);
       }
     }
   }

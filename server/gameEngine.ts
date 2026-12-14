@@ -269,10 +269,12 @@ export class GameEngine {
           previousClues: [...room.usedClues],
         });
 
-        // Natural minimum pacing so offline bot doesn't feel jarring
-        const elapsed = Date.now() - startedAt;
-        if (elapsed < 1000) {
-          await new Promise((r) => setTimeout(r, 1000 - elapsed));
+        // Brief minimum pacing only for instant offline fallback so UI doesn't flash abruptly
+        if (result.source === 'offline') {
+          const elapsed = Date.now() - startedAt;
+          if (elapsed < 350) {
+            await new Promise((r) => setTimeout(r, 350 - elapsed));
+          }
         }
 
         const latest = this.rooms.get(roomCode);
