@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, CheckCircle2, Skull } from 'lucide-react';
+import { CheckCircle2, Skull, Unlock } from 'lucide-react';
 import type { CardView, PlayerView, Team } from '@shared/types';
 
 interface WordCardProps {
@@ -193,16 +193,18 @@ export const WordCard: React.FC<WordCardProps> = ({
         </>
       )}
 
-      {/* Confirm Reveal Checkmark Button (shown when suggested) */}
+      {/* Explicit Reveal Action Button (shown when card is suggested) */}
       {canInteract && !card.revealed && hasSuggestions && (
         <button
           type="button"
           onClick={handleConfirmClick}
-          title={`Відкрити картку «${card.word}»`}
+          title={`Натисни, щоб відкрити картку «${card.word}»`}
           aria-label={`Відкрити картку ${card.word}`}
-          className="absolute top-1 right-1 sm:top-1.5 sm:right-1.5 z-10 w-5 h-5 sm:w-7 sm:h-7 rounded-full bg-emerald-500 hover:bg-emerald-400 text-obsidian-950 shadow-lg shadow-emerald-500/40 flex items-center justify-center transition transform hover:scale-110 active:scale-95 border border-emerald-200/80"
+          className="absolute top-1 right-1 sm:top-1.5 sm:right-1.5 z-10 inline-flex items-center gap-0.5 sm:gap-1 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md sm:rounded-lg bg-emerald-500 hover:bg-emerald-400 text-obsidian-950 font-bold text-[9px] sm:text-[10px] leading-none shadow-lg shadow-emerald-500/40 transition transform hover:scale-105 active:scale-95 border border-emerald-200/80"
         >
-          <Check className="w-3 h-3 sm:w-4 sm:h-4 stroke-[3]" />
+          <Unlock className="w-2.5 h-2.5 sm:w-3 sm:h-3 stroke-[2.5] shrink-0" />
+          <span className="hidden sm:inline">Відкрити</span>
+          <span className="sm:hidden">Відкр.</span>
         </button>
       )}
 

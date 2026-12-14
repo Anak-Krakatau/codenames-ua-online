@@ -62,6 +62,7 @@ export default function App() {
   // Confirmation modal states
   const [pendingSpymaster, setPendingSpymaster] = useState<{ team: Team } | null>(null);
   const [pendingKick, setPendingKick] = useState<PlayerView | null>(null);
+  const [pendingEndTurnWords, setPendingEndTurnWords] = useState<string[] | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -298,6 +299,20 @@ export default function App() {
   };
 
   const handleEndTurn = () => {
+    const suggestedWords =
+      room?.cards
+        .filter((c) => !c.revealed && c.suggestions.length > 0)
+        .map((c) => c.word) ?? [];
+
+    if (suggestedWords.length > 0) {
+      setPendingEndTurnWords(suggestedWords);
+      return;
+    }
+    getSocket().emit('game:endTurn', handleActionResponse);
+  };
+
+  const confirmEndTurn = () => {
+    setPendingEndTurnWords(null);
     getSocket().emit('game:endTurn', handleActionResponse);
   };
 
@@ -545,6 +560,16 @@ export default function App() {
         confirmVariant="red"
         onConfirm={confirmKick}
         onCancel={() => setPendingKick(null)}
+      />
+
+      <ConfirmModal
+        open={Boolean(pendingEndTurnWords)}
+        title="Передати хід без відкриття?"
+        description={`На полі є позначені, але НЕ відкриті картки (${pendingEndTurnWords?.join(', ')}). Щоб перевірити слово і зарахувати бал, натисни зелену кнопку «Відкрити» на картці або під полем. Все одно передати хід суперникам?`}
+        confirmLabel="Так, передати хід"
+        confirmVariant="red"
+        onConfirm={confirmEndTurn}
+        onCancel={() => setPendingEndTurnWords(null)}
       />
     </div>
   );

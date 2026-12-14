@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Check, X, Shield, Users, Play, Copy } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Check, Unlock, X, Shield, Users, Play, Copy } from 'lucide-react';
 import type { PlayerView, RoomStateView } from '@shared/types';
 import { WordCard } from './WordCard';
 
@@ -20,7 +20,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   onStartGame,
   onOpenTeamsTab,
 }) => {
-  const [focusedCardId, setFocusedCardId] = useState<number | null>(null);
+  const [lastClickedId, setLastClickedId] = useState<number | null>(null);
   const [copiedLobby, setCopiedLobby] = useState(false);
 
   const playersById = useMemo(() => {
@@ -39,30 +39,24 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     room.status === 'finished' ||
     (room.status === 'playing' && me?.role === 'spymaster');
 
-  // Clear focused card if turn changes, game ends, or card gets revealed / un-suggested
-  useEffect(() => {
-    if (!canInteract) {
-      setFocusedCardId(null);
-      return;
+  // Derive suggested cards directly from server state (avoids any race condition!)
+  const suggestedCards = useMemo(() => {
+    const list = room.cards.filter((c) => !c.revealed && c.suggestions.length > 0);
+    if (lastClickedId !== null) {
+      list.sort((a, b) => (a.id === lastClickedId ? -1 : b.id === lastClickedId ? 1 : 0));
     }
-    if (focusedCardId !== null) {
-      const card = room.cards[focusedCardId];
-      if (!card || card.revealed || (me && !card.suggestions.includes(me.id))) {
-        setFocusedCardId(null);
-      }
-    }
-  }, [canInteract, focusedCardId, room.cards, me]);
+    return list;
+  }, [room.cards, lastClickedId]);
 
   const handleToggle = (cardId: number) => {
     const card = room.cards[cardId];
     if (!card || card.revealed) return;
-    const alreadySuggested = me ? card.suggestions.includes(me.id) : false;
+    setLastClickedId(cardId);
     onToggleSuggestion(cardId);
-    setFocusedCardId(alreadySuggested ? null : cardId);
   };
 
   const handleReveal = (cardId: number) => {
-    setFocusedCardId(null);
+    setLastClickedId(null);
     onRevealCard(cardId);
   };
 
@@ -141,7 +135,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     );
   }
 
-  const focusedCard = focusedCardId !== null ? room.cards[focusedCardId] : null;
+  const primarySuggestedId = suggestedCards[0]?.id ?? null;
 
   return (
     <div className="space-y-2.5 sm:space-y-3">
@@ -179,46 +173,58 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             canInteract={canInteract}
             activeTeam={room.currentTurn}
             isSpymasterView={isSpymasterView}
-            isFocusedForConfirm={focusedCardId === card.id}
+            isFocusedForConfirm={primarySuggestedId === card.id}
             onToggleSuggestion={handleToggle}
             onRevealCard={handleReveal}
           />
         ))}
       </div>
 
-      {/* Thumb-friendly confirmation bar (especially helpful on mobile phones!) */}
-      {canInteract && focusedCard && !focusedCard.revealed && (
-        <div className="glass-panel rounded-2xl px-3.5 py-2.5 border-emerald-400/45 flex items-center justify-between gap-2 animate-cardPop">
-          <div className="min-w-0">
-            <p className="text-[11px] text-slate-400">Обрана картка:</p>
-            <p className="font-display font-bold text-sm sm:text-base uppercase tracking-wide text-white truncate">
-              «{focusedCard.word}»
-            </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={() => handleToggle(focusedCard.id)}
-              className="btn-ghost py-2 px-2.5 text-xs"
-              title="Зняти мітку"
-            >
-              <X className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => handleReveal(focusedCard.id)}
-              className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 font-semibold text-xs sm:text-sm bg-emerald-500 hover:bg-emerald-400 text-obsidian-950 shadow-lg shadow-emerald-500/30 transition active:scale-95"
-            >
-              <Check className="w-4 h-4 stroke-[3]" />
-              <span>Відкрити</span>
-            </button>
+      {/* Prominent action bar for revealing suggested cards (desktop + mobile) */}
+      {canInteract && suggestedCards.length > 0 && (
+        <div className="glass-panel rounded-2xl px-3.5 py-3 border-emerald-400/55 bg-emerald-950/25 space-y-2 animate-cardPop">
+          <p className="text-[11px] sm:text-xs text-emerald-300 font-medium">
+            Натисни кнопку нижче (або «Відкрити» на картці), щоб перевірити обране слово:
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {suggestedCards.map((card) => {
+              const isMine = me ? card.suggestions.includes(me.id) : false;
+              return (
+                <div
+                  key={card.id}
+                  className="inline-flex items-center gap-1 rounded-xl bg-obsidian-950/80 border border-emerald-400/40 p-1 pl-2.5"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleReveal(card.id)}
+                    className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-bold text-xs sm:text-sm bg-emerald-500 hover:bg-emerald-400 text-obsidian-950 shadow-md shadow-emerald-500/30 transition active:scale-95"
+                  >
+                    <Unlock className="w-3.5 h-3.5 stroke-[2.5]" />
+                    <span>Відкрити «{card.word}»</span>
+                  </button>
+                  {isMine && (
+                    <button
+                      type="button"
+                      onClick={() => handleToggle(card.id)}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition"
+                      title="Зняти мою мітку"
+                      aria-label={`Зняти мітку з ${card.word}`}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
 
-      {/* Helpful hint when it's your guessing turn and nothing focused yet */}
-      {canInteract && !focusedCard && (
+      {/* Helpful hint when it's your guessing turn and nothing suggested yet */}
+      {canInteract && suggestedCards.length === 0 && (
         <p className="text-center text-[11px] sm:text-xs text-slate-400">
-          Натисни на картку, щоб запропонувати її команді, потім натисни{' '}
-          <span className="text-emerald-400 font-semibold">✓ Відкрити</span> для підтвердження.
+          Крок 1: натисни на слово, щоб позначити його. Крок 2: натисни зелену кнопку{' '}
+          <span className="text-emerald-400 font-semibold">«Відкрити»</span>, щоб перевірити картку.
         </p>
       )}
     </div>
