@@ -322,6 +322,15 @@ export default function App() {
     getSocket().emit('host:shuffleTeams', handleActionResponse);
   };
 
+  const handleToggleBotSpymaster = (team: Team, enabled: boolean) => {
+    getSocket().emit('bot:setSpymaster', { team, enabled }, handleActionResponse);
+  };
+
+  const handleEnableDuelBots = () => {
+    getSocket().emit('bot:setSpymaster', { team: 'red', enabled: true }, handleActionResponse);
+    getSocket().emit('bot:setSpymaster', { team: 'blue', enabled: true }, handleActionResponse);
+  };
+
   const confirmKick = () => {
     if (!pendingKick) return;
     const targetPlayerId = pendingKick.id;
@@ -417,6 +426,7 @@ export default function App() {
               room={room}
               me={me}
               onRequestRole={handleRequestRole}
+              onToggleBotSpymaster={handleToggleBotSpymaster}
               onShuffleTeams={handleShuffleTeams}
               onKickPlayer={(player) => setPendingKick(player)}
               onOpenRename={() => setRenameOpen(true)}
@@ -450,6 +460,7 @@ export default function App() {
               onToggleSuggestion={handleToggleSuggestion}
               onRevealCard={handleRevealCard}
               onStartGame={() => handleStartGame(false)}
+              onEnableDuelBots={handleEnableDuelBots}
               onOpenTeamsTab={() => setMobileTab('teams')}
             />
           </section>

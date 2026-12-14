@@ -18,6 +18,7 @@ import {
   WordPackId,
 } from '../shared/types';
 import { getAvailablePacks, sampleBoardWords, shuffleArray } from './words';
+import { generateBotClue, isGeminiConfigured } from './aiSpymaster';
 
 export type SoundEffect =
   | 'clue'
@@ -66,6 +67,10 @@ interface ServerRoom {
   blueRemaining: number;
   redWins: number;
   blueWins: number;
+  botSpymasters: Record<Team, boolean>;
+  aiThinkingTeam: Team | null;
+  usedClues: string[];
+  botTurnGeneration: number;
   turnDeadline: number | null;
   timerHandle: NodeJS.Timeout | null;
   hostTransferHandle: NodeJS.Timeout | null;
@@ -216,10 +221,85 @@ export class GameEngine {
     room.turnPhase = 'giving_clue';
     room.currentClue = null;
     room.guessesRemaining = null;
+    room.aiThinkingTeam = null;
+    room.botTurnGeneration += 1;
     for (const card of room.cards) {
       card.suggestions.clear();
     }
     this.schedulePhaseTimer(room);
+    this.maybeTriggerBotClue(room);
+  }
+
+  private maybeTriggerBotClue(room: ServerRoom): void {
+    if (room.status !== 'playing' || room.turnPhase !== 'giving_clue') return;
+    const team = room.currentTurn;
+    if (!room.botSpymasters[team] || room.aiThinkingTeam === team) return;
+
+    const teamWords = room.cards
+      .filter((c) => !c.revealed && c.type === team)
+      .map((c) => c.word);
+    if (teamWords.length === 0) return;
+
+    const enemy = otherTeam(team);
+    const enemyWords = room.cards
+      .filter((c) => !c.revealed && c.type === enemy)
+      .map((c) => c.word);
+    const neutralWords = room.cards
+      .filter((c) => !c.revealed && c.type === 'neutral')
+      .map((c) => c.word);
+    const assassinCard = room.cards.find((c) => !c.revealed && c.type === 'assassin');
+    const allUnrevealedWords = room.cards
+      .filter((c) => !c.revealed)
+      .map((c) => c.word);
+
+    room.aiThinkingTeam = team;
+    const myGen = ++room.botTurnGeneration;
+    const roomCode = room.code;
+    const startedAt = Date.now();
+
+    void (async () => {
+      try {
+        const result = await generateBotClue({
+          team,
+          teamWords,
+          enemyWords,
+          neutralWords,
+          assassinWord: assassinCard ? assassinCard.word : null,
+          allUnrevealedWords,
+          previousClues: [...room.usedClues],
+        });
+
+        // Natural minimum pacing so offline bot doesn't feel jarring
+        const elapsed = Date.now() - startedAt;
+        if (elapsed < 1000) {
+          await new Promise((r) => setTimeout(r, 1000 - elapsed));
+        }
+
+        const latest = this.rooms.get(roomCode);
+        if (
+          !latest ||
+          latest.botTurnGeneration !== myGen ||
+          latest.status !== 'playing' ||
+          latest.turnPhase !== 'giving_clue' ||
+          latest.currentTurn !== team ||
+          !latest.botSpymasters[team]
+        ) {
+          return;
+        }
+
+        latest.aiThinkingTeam = null;
+        const botName =
+          result.source === 'gemini' ? '🤖 ШІ-Капітан' : '🤖 Бот-Капітан';
+        this.applyClue(latest, team, botName, result.word, result.count);
+      } catch (err) {
+        console.error('[GameEngine] Bot clue error:', err);
+        const latest = this.rooms.get(roomCode);
+        if (latest && latest.botTurnGeneration === myGen) {
+          latest.aiThinkingTeam = null;
+          this.hooks.onRoomUpdated(roomCode);
+        }
+      }
+    })();
   }
 
   private getContext(socketId: string): { room: ServerRoom; player: ServerPlayer } | null {
@@ -306,6 +386,9 @@ export class GameEngine {
       blueFound,
       redWins: room.redWins,
       blueWins: room.blueWins,
+      botSpymasters: { ...room.botSpymasters },
+      aiThinkingTeam: room.aiThinkingTeam,
+      aiEnabled: isGeminiConfigured(),
       turnDeadline: room.turnDeadline,
       logs: room.logs,
       chat: room.chat,
@@ -368,6 +451,10 @@ export class GameEngine {
       blueRemaining: 0,
       redWins: 0,
       blueWins: 0,
+      botSpymasters: { red: false, blue: false },
+      aiThinkingTeam: null,
+      usedClues: [],
+      botTurnGeneration: 0,
       turnDeadline: null,
       timerHandle: null,
       hostTransferHandle: null,
@@ -618,6 +705,15 @@ export class GameEngine {
       if (room.status === 'playing') {
         room.roundSpymasterIds.add(player.id);
       }
+
+      // Human taking over spymaster disables the bot for that team
+      if (room.botSpymasters[team]) {
+        room.botSpymasters[team] = false;
+        if (room.aiThinkingTeam === team) {
+          room.aiThinkingTeam = null;
+          room.botTurnGeneration += 1;
+        }
+      }
     }
 
     // Clear suggestions if changing team or leaving operative
@@ -709,8 +805,8 @@ export class GameEngine {
     // Assign a spymaster per team if there are >= 2 players on that team
     const reds = activePlayers.filter((p) => p.team === 'red');
     const blues = activePlayers.filter((p) => p.team === 'blue');
-    if (reds.length >= 2) reds[0].role = 'spymaster';
-    if (blues.length >= 2) blues[0].role = 'spymaster';
+    if (reds.length >= 2 && !room.botSpymasters.red) reds[0].role = 'spymaster';
+    if (blues.length >= 2 && !room.botSpymasters.blue) blues[0].role = 'spymaster';
 
     this.addLog(room, {
       type: 'system',
@@ -755,6 +851,57 @@ export class GameEngine {
       type: 'system',
       message: `Хост вилучив гравця ${target.nickname}.`,
     });
+
+    room.lastActivityAt = Date.now();
+    this.hooks.onRoomUpdated(room.code);
+    return { ok: true };
+  }
+
+  setBotSpymaster(socketId: string, team: Team, enabled: boolean): ActionResponse {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: 'Ти не в кімнаті.' };
+    const { room, player } = ctx;
+
+    if (team !== 'red' && team !== 'blue') {
+      return { ok: false, error: 'Невірна команда.' };
+    }
+
+    if (enabled) {
+      const existingHuman = Array.from(room.players.values()).find(
+        (p) => p.team === team && p.role === 'spymaster'
+      );
+      if (existingHuman && existingHuman.connected && !player.isHost && existingHuman.id !== player.id) {
+        return {
+          ok: false,
+          error: `У команді «${teamLabel(team)}» вже є живий Капітан (${existingHuman.nickname}). Замінити його на бота може лише хост.`,
+        };
+      }
+      if (existingHuman) {
+        const locked = room.status === 'playing' && room.roundSpymasterIds.has(existingHuman.id);
+        existingHuman.role = locked ? 'spectator' : 'operative';
+        if (locked) existingHuman.team = null;
+      }
+
+      room.botSpymasters[team] = true;
+      this.addLog(room, {
+        type: 'system',
+        team,
+        message: `🤖 Увімкнено Бота-Капітана для команди «${teamLabel(team)}».`,
+      });
+
+      this.maybeTriggerBotClue(room);
+    } else {
+      room.botSpymasters[team] = false;
+      if (room.aiThinkingTeam === team) {
+        room.aiThinkingTeam = null;
+        room.botTurnGeneration += 1;
+      }
+      this.addLog(room, {
+        type: 'system',
+        team,
+        message: `🤖 Бота-Капітана вимкнено для команди «${teamLabel(team)}».`,
+      });
+    }
 
     room.lastActivityAt = Date.now();
     this.hooks.onRoomUpdated(room.code);
@@ -813,6 +960,9 @@ export class GameEngine {
     room.redRemaining = startingTeam === 'red' ? 9 : 8;
     room.blueRemaining = startingTeam === 'blue' ? 9 : 8;
     room.winInfo = null;
+    room.usedClues = [];
+    room.aiThinkingTeam = null;
+    room.botTurnGeneration += 1;
     room.roundSpymasterIds = new Set(
       Array.from(room.players.values())
         .filter((p) => p.role === 'spymaster')
@@ -826,10 +976,50 @@ export class GameEngine {
     });
 
     this.schedulePhaseTimer(room);
+    this.maybeTriggerBotClue(room);
     room.lastActivityAt = Date.now();
     this.hooks.onSound(room.code, 'turn');
     this.hooks.onRoomUpdated(room.code);
     return { ok: true };
+  }
+
+  private applyClue(
+    room: ServerRoom,
+    team: Team,
+    spymasterNickname: string,
+    word: string,
+    count: ClueCount
+  ): void {
+    const clue: Clue = {
+      id: makeId('clue_'),
+      word: word.toLocaleUpperCase('uk-UA'),
+      count,
+      team,
+      spymasterNickname,
+      timestamp: Date.now(),
+    };
+
+    room.currentClue = clue;
+    room.usedClues.push(clue.word);
+    room.turnPhase = 'guessing';
+    room.guessesRemaining =
+      count === 'unlimited' || count === 0 ? null : count + 1;
+
+    for (const card of room.cards) {
+      card.suggestions.clear();
+    }
+
+    const countDisplay = count === 'unlimited' ? '∞' : String(count);
+    this.addLog(room, {
+      type: 'clue',
+      team,
+      message: `${spymasterNickname} (${teamLabel(team)}): «${clue.word}» — ${countDisplay}`,
+    });
+
+    this.schedulePhaseTimer(room);
+    room.lastActivityAt = Date.now();
+    this.hooks.onSound(room.code, 'clue');
+    this.hooks.onRoomUpdated(room.code);
   }
 
   submitClue(
@@ -880,35 +1070,7 @@ export class GameEngine {
       return { ok: false, error: 'Обери число від 0 до 9 або ∞.' };
     }
 
-    const clue: Clue = {
-      id: makeId('clue_'),
-      word: word.toLocaleUpperCase('uk-UA'),
-      count,
-      team: room.currentTurn,
-      spymasterNickname: player.nickname,
-      timestamp: Date.now(),
-    };
-
-    room.currentClue = clue;
-    room.turnPhase = 'guessing';
-    room.guessesRemaining =
-      count === 'unlimited' || count === 0 ? null : count + 1;
-
-    for (const card of room.cards) {
-      card.suggestions.clear();
-    }
-
-    const countDisplay = count === 'unlimited' ? '∞' : String(count);
-    this.addLog(room, {
-      type: 'clue',
-      team: room.currentTurn,
-      message: `${player.nickname} (${teamLabel(room.currentTurn)}): «${clue.word}» — ${countDisplay}`,
-    });
-
-    this.schedulePhaseTimer(room);
-    room.lastActivityAt = Date.now();
-    this.hooks.onSound(room.code, 'clue');
-    this.hooks.onRoomUpdated(room.code);
+    this.applyClue(room, room.currentTurn, player.nickname, word, count);
     return { ok: true };
   }
 
@@ -1056,6 +1218,8 @@ export class GameEngine {
       room.timerHandle = null;
     }
     room.turnDeadline = null;
+    room.aiThinkingTeam = null;
+    room.botTurnGeneration += 1;
   }
 
   endTurn(socketId: string): ActionResponse {

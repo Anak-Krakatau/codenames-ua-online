@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Unlock, X, Shield, Users, Play, Copy } from 'lucide-react';
+import { Check, Unlock, X, Shield, Users, Play, Copy, Bot } from 'lucide-react';
 import type { PlayerView, RoomStateView } from '@shared/types';
 import { WordCard } from './WordCard';
 
@@ -9,6 +9,7 @@ interface GameBoardProps {
   onToggleSuggestion: (cardId: number) => void;
   onRevealCard: (cardId: number) => void;
   onStartGame: () => void;
+  onEnableDuelBots: () => void;
   onOpenTeamsTab?: () => void;
 }
 
@@ -18,6 +19,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   onToggleSuggestion,
   onRevealCard,
   onStartGame,
+  onEnableDuelBots,
   onOpenTeamsTab,
 }) => {
   const [lastClickedId, setLastClickedId] = useState<number | null>(null);
@@ -121,6 +123,16 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             <button onClick={onOpenTeamsTab} className="btn-ghost text-sm lg:hidden">
               <Users className="w-4 h-4 text-neonRed-400" />
               <span>Обрати команду</span>
+            </button>
+          )}
+
+          {me?.isHost && !(room.botSpymasters.red && room.botSpymasters.blue) && (
+            <button
+              onClick={onEnableDuelBots}
+              className="btn-ghost text-sm border-purple-400/40 bg-purple-500/15 hover:bg-purple-500/25 text-purple-100"
+            >
+              <Bot className="w-4 h-4 text-purple-300" />
+              <span>Гра вдвох (Боти-Капітани)</span>
             </button>
           )}
 

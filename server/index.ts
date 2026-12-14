@@ -92,6 +92,10 @@ io.on('connection', (socket) => {
     cb?.(engine.kickPlayer(socket.id, payload.targetPlayerId));
   });
 
+  socket.on('bot:setSpymaster', (payload, cb) => {
+    cb?.(engine.setBotSpymaster(socket.id, payload.team, payload.enabled));
+  });
+
   socket.on('game:start', (payload, cb) => {
     cb?.(engine.startGame(socket.id, Boolean(payload?.resetRoles)));
   });

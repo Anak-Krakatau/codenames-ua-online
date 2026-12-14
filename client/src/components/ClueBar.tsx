@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Send, SkipForward, Play, Sparkles, Infinity as InfinityIcon } from 'lucide-react';
+import { Send, SkipForward, Play, Sparkles, Infinity as InfinityIcon, Bot } from 'lucide-react';
 import type { ClueCount, PlayerView, RoomStateView } from '@shared/types';
 
 interface ClueBarProps {
@@ -25,8 +25,12 @@ export const ClueBar: React.FC<ClueBarProps> = ({
   const [count, setCount] = useState<ClueCount>(2);
 
   if (room.status === 'lobby') {
-    const redCaptain = room.players.find((p) => p.team === 'red' && p.role === 'spymaster');
-    const blueCaptain = room.players.find((p) => p.team === 'blue' && p.role === 'spymaster');
+    const redCaptain =
+      room.botSpymasters.red ||
+      room.players.some((p) => p.team === 'red' && p.role === 'spymaster');
+    const blueCaptain =
+      room.botSpymasters.blue ||
+      room.players.some((p) => p.team === 'blue' && p.role === 'spymaster');
     const missingCaptains = !redCaptain || !blueCaptain;
 
     return (
@@ -38,7 +42,7 @@ export const ClueBar: React.FC<ClueBarProps> = ({
           </div>
           <p className="text-xs text-slate-400">
             {missingCaptains
-              ? 'Порада: призначте по 1 Капітану в кожну команду (можна і після старту).'
+              ? 'Порада: призначте по 1 Капітану в кожну команду або увімкніть 🤖 Бота-Капітана для гри вдвох.'
               : 'Команди готові! Хост може запускати гру.'}
           </p>
         </div>
@@ -148,22 +152,37 @@ export const ClueBar: React.FC<ClueBarProps> = ({
       );
     }
 
+    const isBotThinking =
+      room.aiThinkingTeam === room.currentTurn || room.botSpymasters[room.currentTurn];
+
     return (
       <div
         className={`glass-panel rounded-2xl px-3.5 py-2.5 sm:py-3 border ${accentBorder} flex items-center justify-between gap-2`}
       >
         <div className="flex items-center gap-2.5 min-w-0">
-          <span
-            className={`w-2.5 h-2.5 rounded-full shrink-0 animate-pulse ${
-              isRed ? 'bg-neonRed-500' : 'bg-neonBlue-500'
-            }`}
-          />
+          {isBotThinking ? (
+            <Bot className={`w-4 h-4 shrink-0 animate-bounce ${accentText}`} />
+          ) : (
+            <span
+              className={`w-2.5 h-2.5 rounded-full shrink-0 animate-pulse ${
+                isRed ? 'bg-neonRed-500' : 'bg-neonBlue-500'
+              }`}
+            />
+          )}
           <p className="text-xs sm:text-sm text-slate-200 truncate">
-            Хід <span className={`font-bold ${accentText}`}>{teamName}</span> — Капітан придумує підказку...
+            {isBotThinking ? (
+              <>
+                <span className={`font-bold ${accentText}`}>ШІ-Капітан {teamName}</span> аналізує поле та готує підказку...
+              </>
+            ) : (
+              <>
+                Хід <span className={`font-bold ${accentText}`}>{teamName}</span> — Капітан придумує підказку...
+              </>
+            )}
           </p>
         </div>
         <span className={`text-[11px] font-mono px-2 py-0.5 rounded-md border shrink-0 ${accentBadgeBg}`}>
-          ПІДКАЗКА
+          {isBotThinking ? '🤖 ШІ ДУМАЄ' : 'ПІДКАЗКА'}
         </span>
       </div>
     );

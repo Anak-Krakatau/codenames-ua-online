@@ -9,6 +9,8 @@ import {
   WifiOff,
   Glasses,
   Pencil,
+  Bot,
+  X,
 } from 'lucide-react';
 import type { PlayerView, Role, RoomStateView, Team } from '@shared/types';
 
@@ -16,6 +18,7 @@ interface TeamPanelProps {
   room: RoomStateView;
   me: PlayerView | null;
   onRequestRole: (team: Team | null, role: Role) => void;
+  onToggleBotSpymaster: (team: Team, enabled: boolean) => void;
   onShuffleTeams: () => void;
   onKickPlayer: (player: PlayerView) => void;
   onOpenRename: () => void;
@@ -25,6 +28,7 @@ export const TeamPanel: React.FC<TeamPanelProps> = ({
   room,
   me,
   onRequestRole,
+  onToggleBotSpymaster,
   onShuffleTeams,
   onKickPlayer,
   onOpenRename,
@@ -35,10 +39,12 @@ export const TeamPanel: React.FC<TeamPanelProps> = ({
     const spymaster = members.find((p) => p.role === 'spymaster');
     const operatives = members.filter((p) => p.role === 'operative');
 
+    const isBotCaptain = room.botSpymasters[team];
     const isActiveTurn = room.status === 'playing' && room.currentTurn === team;
     const isMeCaptain = me?.team === team && me.role === 'spymaster';
     const isMeOperative = me?.team === team && me.role === 'operative';
     const canJoinCaptain = !isMeCaptain && (!spymaster || !spymaster.connected);
+    const canEnableBot = !isBotCaptain && (!spymaster || !spymaster.connected || Boolean(me?.isHost) || isMeCaptain);
     const operativeLocked = Boolean(me?.lockedSpymasterThisRound);
 
     const cardBorder = isRed
@@ -83,21 +89,56 @@ export const TeamPanel: React.FC<TeamPanelProps> = ({
 
         {/* Spymaster Section */}
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-slate-400">
-            <span className="flex items-center gap-1">
+          <div className="flex items-center justify-between gap-1 text-[11px] font-mono uppercase tracking-wider text-slate-400">
+            <span className="flex items-center gap-1 shrink-0">
               <Eye className="w-3 h-3" /> Капітан
             </span>
-            {canJoinCaptain && (
-              <button
-                onClick={() => onRequestRole(team, 'spymaster')}
-                className={`text-[11px] font-sans font-semibold px-2 py-0.5 rounded-md border transition ${pillBg} hover:brightness-125`}
-              >
-                Стати Капітаном
-              </button>
-            )}
+            <div className="flex items-center gap-1">
+              {canEnableBot && (
+                <button
+                  onClick={() => onToggleBotSpymaster(team, true)}
+                  title="Призначити комп’ютер (ШІ) Капітаном цієї команди"
+                  className="inline-flex items-center gap-1 text-[11px] font-sans font-semibold px-2 py-0.5 rounded-md border bg-purple-500/15 border-purple-400/35 text-purple-200 hover:bg-purple-500/25 transition"
+                >
+                  <Bot className="w-3 h-3" />
+                  <span>Бот</span>
+                </button>
+              )}
+              {canJoinCaptain && (
+                <button
+                  onClick={() => onRequestRole(team, 'spymaster')}
+                  className={`text-[11px] font-sans font-semibold px-2 py-0.5 rounded-md border transition ${pillBg} hover:brightness-125`}
+                >
+                  Стати
+                </button>
+              )}
+            </div>
           </div>
 
-          {spymaster ? (
+          {isBotCaptain ? (
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs bg-purple-500/15 border border-purple-400/40">
+              <div className="flex items-center gap-2 min-w-0">
+                <Bot
+                  className={`w-3.5 h-3.5 text-purple-300 shrink-0 ${
+                    room.aiThinkingTeam === team ? 'animate-bounce' : ''
+                  }`}
+                />
+                <span className="truncate font-semibold text-purple-100">
+                  {room.aiEnabled ? 'ШІ-Капітан' : 'Бот-Капітан'}
+                </span>
+                <span className="text-[9px] font-mono px-1 py-0.5 rounded bg-purple-500/25 text-purple-200 shrink-0">
+                  {room.aiEnabled ? 'Gemini' : 'Офлайн'}
+                </span>
+              </div>
+              <button
+                onClick={() => onToggleBotSpymaster(team, false)}
+                title="Вимкнути Бота-Капітана"
+                className="p-1 rounded text-purple-300 hover:text-white hover:bg-white/10 transition shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : spymaster ? (
             <PlayerRow
               player={spymaster}
               isMe={spymaster.id === me?.id}
@@ -198,13 +239,31 @@ export const TeamPanel: React.FC<TeamPanelProps> = ({
         )}
 
         {me?.isHost && room.status !== 'playing' && (
-          <button
-            onClick={onShuffleTeams}
-            className="btn-ghost w-full text-xs py-2 mt-1 border-white/15"
-          >
-            <Shuffle className="w-3.5 h-3.5 text-neonBlue-400" />
-            <span>Перемішати команди випадково</span>
-          </button>
+          <div className="space-y-1.5 pt-1">
+            <button
+              onClick={() => {
+                const enableBoth = !(room.botSpymasters.red && room.botSpymasters.blue);
+                onToggleBotSpymaster('red', enableBoth);
+                onToggleBotSpymaster('blue', enableBoth);
+              }}
+              className="btn-ghost w-full text-xs py-2 border-purple-400/35 bg-purple-500/10 hover:bg-purple-500/20 text-purple-100"
+            >
+              <Bot className="w-3.5 h-3.5 text-purple-300" />
+              <span>
+                {room.botSpymasters.red && room.botSpymasters.blue
+                  ? 'Вимкнути Ботів-Капітанів'
+                  : 'Режим 1 на 1 (Боти в обох командах)'}
+              </span>
+            </button>
+
+            <button
+              onClick={onShuffleTeams}
+              className="btn-ghost w-full text-xs py-2 border-white/15"
+            >
+              <Shuffle className="w-3.5 h-3.5 text-neonBlue-400" />
+              <span>Перемішати команди випадково</span>
+            </button>
+          </div>
         )}
       </div>
     </div>

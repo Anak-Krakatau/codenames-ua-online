@@ -103,6 +103,9 @@ export interface RoomStateView {
   blueFound: number;
   redWins: number;
   blueWins: number;
+  botSpymasters: Record<Team, boolean>;
+  aiThinkingTeam: Team | null;
+  aiEnabled: boolean;
   turnDeadline: number | null; // epoch ms when current phase expires
   logs: LogEntry[];
   chat: ChatMessage[];
@@ -163,6 +166,10 @@ export interface ClientToServerEvents {
   'host:shuffleTeams': (cb?: (res: ActionResponse) => void) => void;
   'host:kickPlayer': (
     payload: { targetPlayerId: string },
+    cb?: (res: ActionResponse) => void
+  ) => void;
+  'bot:setSpymaster': (
+    payload: { team: Team; enabled: boolean },
     cb?: (res: ActionResponse) => void
   ) => void;
   'game:start': (
