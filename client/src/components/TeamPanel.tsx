@@ -8,6 +8,7 @@ import {
   Lock,
   WifiOff,
   Glasses,
+  Pencil,
 } from 'lucide-react';
 import type { PlayerView, Role, RoomStateView, Team } from '@shared/types';
 
@@ -17,6 +18,7 @@ interface TeamPanelProps {
   onRequestRole: (team: Team | null, role: Role) => void;
   onShuffleTeams: () => void;
   onKickPlayer: (player: PlayerView) => void;
+  onOpenRename: () => void;
 }
 
 export const TeamPanel: React.FC<TeamPanelProps> = ({
@@ -25,6 +27,7 @@ export const TeamPanel: React.FC<TeamPanelProps> = ({
   onRequestRole,
   onShuffleTeams,
   onKickPlayer,
+  onOpenRename,
 }) => {
   const renderTeamCard = (team: Team) => {
     const isRed = team === 'red';
@@ -101,6 +104,7 @@ export const TeamPanel: React.FC<TeamPanelProps> = ({
               canKick={Boolean(me?.isHost && spymaster.id !== me.id)}
               accent={team}
               onKick={() => onKickPlayer(spymaster)}
+              onRename={onOpenRename}
             />
           ) : (
             <div className="rounded-lg border border-dashed border-white/10 px-3 py-2 text-xs text-slate-500">
@@ -140,6 +144,7 @@ export const TeamPanel: React.FC<TeamPanelProps> = ({
                   canKick={Boolean(me?.isHost && p.id !== me.id)}
                   accent={team}
                   onKick={() => onKickPlayer(p)}
+                  onRename={onOpenRename}
                 />
               ))}
             </div>
@@ -186,6 +191,7 @@ export const TeamPanel: React.FC<TeamPanelProps> = ({
                 canKick={Boolean(me?.isHost && p.id !== me.id)}
                 accent={null}
                 onKick={() => onKickPlayer(p)}
+                onRename={onOpenRename}
               />
             ))}
           </div>
@@ -211,6 +217,7 @@ interface PlayerRowProps {
   canKick: boolean;
   accent: Team | null;
   onKick: () => void;
+  onRename: () => void;
 }
 
 const PlayerRow: React.FC<PlayerRowProps> = ({
@@ -219,6 +226,7 @@ const PlayerRow: React.FC<PlayerRowProps> = ({
   canKick,
   accent,
   onKick,
+  onRename,
 }) => {
   const dotClass = !player.connected
     ? 'bg-slate-500'
@@ -252,15 +260,28 @@ const PlayerRow: React.FC<PlayerRowProps> = ({
         )}
       </div>
 
-      {canKick && (
-        <button
-          onClick={onKick}
-          title={`Вилучити ${player.nickname}`}
-          className="p-1 rounded text-slate-500 hover:text-neonRed-400 hover:bg-neonRed-500/15 transition shrink-0"
-        >
-          <UserX className="w-3.5 h-3.5" />
-        </button>
-      )}
+      <div className="flex items-center gap-1 shrink-0">
+        {isMe && (
+          <button
+            onClick={onRename}
+            title="Змінити нікнейм"
+            aria-label="Змінити нікнейм"
+            className="p-1 rounded text-slate-400 hover:text-neonBlue-400 hover:bg-neonBlue-500/15 transition"
+          >
+            <Pencil className="w-3 h-3" />
+          </button>
+        )}
+
+        {canKick && (
+          <button
+            onClick={onKick}
+            title={`Вилучити ${player.nickname}`}
+            className="p-1 rounded text-slate-500 hover:text-neonRed-400 hover:bg-neonRed-500/15 transition"
+          >
+            <UserX className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
     </div>
   );
 };

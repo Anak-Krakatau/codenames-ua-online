@@ -1,6 +1,7 @@
 import { WordPackId, WordPackInfo } from '../../shared/types';
 import { CLASSIC_WORDS } from './classic';
 import { ADULT18_WORDS } from './adult18';
+import { VULGAR_WORDS } from './vulgar';
 import { IT_GEEK_WORDS } from './itGeek';
 import { POP_CULTURE_WORDS } from './popCulture';
 
@@ -34,6 +35,12 @@ const PACK_DATA: Record<
     description: 'Пікантні та сміливі слова для дорослої компанії',
     badge: '18+',
     words: dedupeWords(ADULT18_WORDS),
+  },
+  vulgar: {
+    name: 'Вульгарина',
+    description: 'Жорсткий жаргон, брудні словечка та 18+ треш без цензури',
+    badge: '🔞',
+    words: dedupeWords(VULGAR_WORDS),
   },
   itGeek: {
     name: 'IT / Гік',

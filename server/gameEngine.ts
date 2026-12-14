@@ -76,7 +76,7 @@ interface ServerRoom {
 }
 
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const ALLOWED_PACKS: WordPackId[] = ['classic', 'adult18', 'itGeek', 'popCulture'];
+const ALLOWED_PACKS: WordPackId[] = ['classic', 'adult18', 'vulgar', 'itGeek', 'popCulture'];
 const ALLOWED_TIMERS = new Set<number | null>([null, 60, 90, 120]);
 
 function makeId(prefix = ''): string {

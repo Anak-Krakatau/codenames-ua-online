@@ -150,7 +150,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <div className="flex items-center gap-2">
                         <span
                           className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${
-                            pack.id === 'adult18'
+                            pack.id === 'vulgar'
+                              ? 'bg-purple-500/30 text-purple-200 border border-purple-400/40'
+                              : pack.id === 'adult18'
                               ? 'bg-neonRed-500/25 text-neonRed-400'
                               : 'bg-white/10 text-neonBlue-400'
                           }`}

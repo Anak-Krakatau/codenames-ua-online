@@ -3,7 +3,7 @@ export type Role = 'spymaster' | 'operative' | 'spectator';
 export type CardType = 'red' | 'blue' | 'neutral' | 'assassin';
 export type ClientCardType = CardType | 'hidden';
 
-export type WordPackId = 'classic' | 'adult18' | 'itGeek' | 'popCulture';
+export type WordPackId = 'classic' | 'adult18' | 'vulgar' | 'itGeek' | 'popCulture';
 
 export type RoomStatus = 'lobby' | 'playing' | 'finished';
 export type TurnPhase = 'giving_clue' | 'guessing';

@@ -28,6 +28,7 @@ import { ChatPanel, LogPanel } from './components/ChatLogPanel';
 import { SettingsModal } from './components/SettingsModal';
 import { WinnerBanner } from './components/WinnerBanner';
 import { ConfirmModal } from './components/ConfirmModal';
+import { RenameModal } from './components/RenameModal';
 
 type MobileTab = 'board' | 'teams' | 'chat' | 'log';
 
@@ -56,6 +57,7 @@ export default function App() {
   mutedRef.current = muted;
 
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<MobileTab>('board');
   const [seenChatCount, setSeenChatCount] = useState(0);
 
@@ -331,6 +333,17 @@ export default function App() {
     getSocket().emit('chat:send', { text }, handleActionResponse);
   };
 
+  const handleRename = (newNickname: string) => {
+    setRenameOpen(false);
+    getSocket().emit('player:rename', { nickname: newNickname }, (res) => {
+      handleActionResponse(res);
+      if (res.ok) {
+        setNickname(newNickname);
+        saveNickname(newNickname);
+      }
+    });
+  };
+
   // Screen routing: Home vs Join Invite Link vs Active Room
   if (!room) {
     if (urlRoomCode) {
@@ -364,11 +377,13 @@ export default function App() {
     <div className="min-h-[100dvh] flex flex-col pb-16 lg:pb-6">
       <TopBar
         room={room}
+        myNickname={me?.nickname ?? nickname}
         connected={connected}
         muted={muted}
         isHost={Boolean(me?.isHost)}
         serverClockOffsetMs={serverClockOffsetMs}
         onToggleMute={handleToggleMute}
+        onOpenRename={() => setRenameOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onLeaveRoom={handleLeaveRoom}
       />
@@ -404,6 +419,7 @@ export default function App() {
               onRequestRole={handleRequestRole}
               onShuffleTeams={handleShuffleTeams}
               onKickPlayer={(player) => setPendingKick(player)}
+              onOpenRename={() => setRenameOpen(true)}
             />
           </aside>
 
@@ -540,6 +556,13 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         onSaveSettings={handleSaveSettings}
         onStartNewRound={(resetRoles) => handleStartGame(resetRoles)}
+      />
+
+      <RenameModal
+        open={renameOpen}
+        currentNickname={me?.nickname ?? nickname}
+        onConfirm={handleRename}
+        onCancel={() => setRenameOpen(false)}
       />
 
       <ConfirmModal
