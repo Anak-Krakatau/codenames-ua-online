@@ -8,6 +8,26 @@ export type WordPackId = 'classic' | 'adult18' | 'vulgar' | 'itGeek' | 'popCultu
 export type RoomStatus = 'lobby' | 'playing' | 'finished';
 export type TurnPhase = 'giving_clue' | 'guessing';
 export type ClueCount = number | 'unlimited';
+export type ReactionEmoji = '🔥' | '😂' | '😱' | '💀' | '👏';
+
+export interface RoomReactionEvent {
+  id: string;
+  emoji: ReactionEmoji;
+  nickname: string;
+  team: Team | null;
+  timestamp: number;
+}
+
+export interface PlayerStatsView {
+  playerId: string;
+  nickname: string;
+  team: Team | null;
+  correctReveals: number;
+  totalReveals: number;
+  assassinHits: number;
+  currentStreak: number;
+  bestStreak: number;
+}
 
 export interface WordPackInfo {
   id: WordPackId;
@@ -126,6 +146,7 @@ export interface RoomStateView {
   turnDeadline: number | null; // epoch ms when current phase expires
   logs: LogEntry[];
   clueBreakdown: ClueBreakdownEntry[];
+  playerStats: PlayerStatsView[];
   chat: ChatMessage[];
   winInfo: WinInfo | null;
   availablePacks: WordPackInfo[];
@@ -212,11 +233,16 @@ export interface ClientToServerEvents {
     payload: { text: string },
     cb?: (res: ActionResponse) => void
   ) => void;
+  'reaction:send': (
+    payload: { emoji: ReactionEmoji },
+    cb?: (res: ActionResponse) => void
+  ) => void;
 }
 
 export interface ServerToClientEvents {
   'room:state': (state: RoomStateView) => void;
   'room:kicked': (payload: { reason: string }) => void;
+  'room:reaction': (reaction: RoomReactionEvent) => void;
   'room:sound': (payload: {
     sound: 'clue' | 'correct' | 'neutral' | 'enemy' | 'assassin' | 'win' | 'turn';
   }) => void;

@@ -123,3 +123,58 @@
   transform-origin: left center;
   animation: shuffleCountdown 3s linear forwards;
 }
+
+@keyframes reactionFloat {
+  0% {
+    opacity: 0;
+    transform: translateY(20px) scale(0.65);
+  }
+  15% {
+    opacity: 1;
+    transform: translateY(-10px) scale(1.12);
+  }
+  30% {
+    transform: translateY(-45px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-240px) scale(0.92);
+  }
+}
+
+.animate-reaction-float {
+  animation: reactionFloat 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes assassinFlash {
+  0% {
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  55% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.animate-assassin-flash {
+  animation: assassinFlash 1.9s ease-out forwards;
+}
+
+@keyframes assassinShake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  12% { transform: translate3d(-6px, 3px, 0); }
+  25% { transform: translate3d(6px, -4px, 0); }
+  37% { transform: translate3d(-5px, -2px, 0); }
+  50% { transform: translate3d(5px, 3px, 0); }
+  65% { transform: translate3d(-3px, 1px, 0); }
+  80% { transform: translate3d(2px, -1px, 0); }
+}
+
+.animate-assassin-shake {
+  animation: assassinShake 0.55s ease-in-out;
+}

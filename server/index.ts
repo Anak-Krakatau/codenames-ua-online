@@ -46,6 +46,12 @@ const engine = new GameEngine({
       io.to(socketId).emit('room:sound', { sound });
     }
   },
+  onReaction(roomCode, reaction) {
+    const sockets = engine.getRoomSockets(roomCode);
+    for (const { socketId } of sockets) {
+      io.to(socketId).emit('room:reaction', reaction);
+    }
+  },
   onPlayerKicked(socketId, reason) {
     io.to(socketId).emit('room:kicked', { reason });
   },
@@ -125,6 +131,10 @@ io.on('connection', (socket) => {
 
   socket.on('chat:send', (payload, cb) => {
     cb?.(engine.sendChat(socket.id, payload.text));
+  });
+
+  socket.on('reaction:send', (payload, cb) => {
+    cb?.(engine.sendReaction(socket.id, payload.emoji));
   });
 
   socket.on('disconnect', () => {

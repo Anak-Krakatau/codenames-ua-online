@@ -8,8 +8,11 @@ import {
   ClueBreakdownEntry,
   ClueCount,
   LogEntry,
+  PlayerStatsView,
   PlayerView,
+  ReactionEmoji,
   Role,
+  RoomReactionEvent,
   RoomSettings,
   RoomStateView,
   RoomStatus,
@@ -79,6 +82,8 @@ interface ServerRoom {
   roundSpymasterIds: Set<string>;
   logs: LogEntry[];
   clueBreakdown: ClueBreakdownEntry[];
+  playerStats: Map<string, PlayerStatsView>;
+  lastReactionAt: Map<string, number>;
   chat: ChatMessage[];
   winInfo: WinInfo | null;
 }
@@ -86,6 +91,7 @@ interface ServerRoom {
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ALLOWED_PACKS: WordPackId[] = ['classic', 'adult18', 'vulgar', 'itGeek', 'popCulture'];
 const ALLOWED_TIMERS = new Set<number | null>([null, 60, 90, 120]);
+const ALLOWED_REACTIONS = new Set<ReactionEmoji>(['🔥', '😂', '😱', '💀', '👏']);
 
 function makeId(prefix = ''): string {
   return `${prefix}${crypto.randomBytes(6).toString('hex')}`;
@@ -112,6 +118,7 @@ function teamLabel(team: Team): string {
 export interface EngineHooks {
   onRoomUpdated: (roomCode: string) => void;
   onSound: (roomCode: string, sound: SoundEffect) => void;
+  onReaction: (roomCode: string, reaction: RoomReactionEvent) => void;
   onPlayerKicked: (socketId: string, reason: string) => void;
 }
 
@@ -404,6 +411,9 @@ export class GameEngine {
       turnDeadline: room.turnDeadline,
       logs: room.logs,
       clueBreakdown: room.status === 'finished' ? room.clueBreakdown : [],
+      playerStats: Array.from(room.playerStats.values())
+        .filter((s) => s.totalReveals > 0)
+        .sort((a, b) => b.correctReveals - a.correctReveals || b.bestStreak - a.bestStreak),
       chat: room.chat,
       winInfo: room.winInfo,
       availablePacks: getAvailablePacks(),
@@ -475,6 +485,8 @@ export class GameEngine {
       roundSpymasterIds: new Set(),
       logs: [],
       clueBreakdown: [],
+      playerStats: new Map(),
+      lastReactionAt: new Map(),
       chat: [],
       winInfo: null,
     };
@@ -753,6 +765,10 @@ export class GameEngine {
       return { ok: false, error: 'Нікнейм має бути від 1 до 20 символів.' };
     }
     ctx.player.nickname = nickname;
+    const existingStats = ctx.room.playerStats.get(ctx.player.id);
+    if (existingStats) {
+      existingStats.nickname = nickname;
+    }
     ctx.room.lastActivityAt = Date.now();
     this.hooks.onRoomUpdated(ctx.room.code);
     return { ok: true };
@@ -1222,6 +1238,37 @@ export class GameEngine {
     const activeTeam = room.currentTurn;
     const enemyTeam = otherTeam(activeTeam);
 
+    // Update room-level player statistics across rounds
+    let stats = room.playerStats.get(player.id);
+    if (!stats) {
+      stats = {
+        playerId: player.id,
+        nickname: player.nickname,
+        team: player.team,
+        correctReveals: 0,
+        totalReveals: 0,
+        assassinHits: 0,
+        currentStreak: 0,
+        bestStreak: 0,
+      };
+      room.playerStats.set(player.id, stats);
+    }
+    stats.nickname = player.nickname;
+    stats.team = player.team;
+    stats.totalReveals += 1;
+    if (card.type === activeTeam) {
+      stats.correctReveals += 1;
+      stats.currentStreak += 1;
+      if (stats.currentStreak > stats.bestStreak) {
+        stats.bestStreak = stats.currentStreak;
+      }
+    } else {
+      stats.currentStreak = 0;
+      if (card.type === 'assassin') {
+        stats.assassinHits += 1;
+      }
+    }
+
     room.redRemaining = room.cards.filter((c) => c.type === 'red' && !c.revealed).length;
     room.blueRemaining = room.cards.filter((c) => c.type === 'blue' && !c.revealed).length;
 
@@ -1372,6 +1419,33 @@ export class GameEngine {
 
     room.lastActivityAt = Date.now();
     this.hooks.onRoomUpdated(room.code);
+    return { ok: true };
+  }
+
+  sendReaction(socketId: string, emoji: ReactionEmoji): ActionResponse {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: 'Ти не в кімнаті.' };
+    const { room, player } = ctx;
+
+    if (!ALLOWED_REACTIONS.has(emoji)) {
+      return { ok: false, error: 'Непідтримувана реакція.' };
+    }
+
+    const now = Date.now();
+    const lastAt = room.lastReactionAt.get(player.id) ?? 0;
+    if (now - lastAt < 450) {
+      return { ok: true };
+    }
+    room.lastReactionAt.set(player.id, now);
+    room.lastActivityAt = now;
+
+    this.hooks.onReaction(room.code, {
+      id: makeId('rx_'),
+      emoji,
+      nickname: player.nickname,
+      team: player.team,
+      timestamp: now,
+    });
     return { ok: true };
   }
 }

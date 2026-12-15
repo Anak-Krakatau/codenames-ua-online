@@ -4,7 +4,9 @@ import type {
   ActionResponse,
   ClueCount,
   PlayerView,
+  ReactionEmoji,
   Role,
+  RoomReactionEvent,
   RoomSettings,
   RoomStateView,
   Team,
@@ -30,6 +32,13 @@ import { WinnerBanner } from './components/WinnerBanner';
 import { ConfirmModal } from './components/ConfirmModal';
 import { RenameModal } from './components/RenameModal';
 import { ClueBreakdownModal } from './components/ClueBreakdownModal';
+import { StatsModal } from './components/StatsModal';
+import { GameEffectsOverlay, ActiveEffect } from './components/GameEffectsOverlay';
+import {
+  ReactionBar,
+  ReactionOverlay,
+  FloatingReaction,
+} from './components/ReactionOverlay';
 
 type MobileTab = 'board' | 'teams' | 'chat' | 'log';
 
@@ -60,6 +69,11 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [breakdownOpen, setBreakdownOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
+  const [activeEffect, setActiveEffect] = useState<ActiveEffect | null>(null);
+  const [shaking, setShaking] = useState(false);
+  const [reactions, setReactions] = useState<FloatingReaction[]>([]);
+  const prevStatusRef = useRef<RoomStateView['status'] | null>(null);
   const [mobileTab, setMobileTab] = useState<MobileTab>('board');
   const [seenChatCount, setSeenChatCount] = useState(0);
 
@@ -160,6 +174,24 @@ export default function App() {
 
     const onSound = ({ sound }: { sound: Parameters<typeof playSound>[0] }) => {
       playSound(sound, mutedRef.current);
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        if (sound === 'assassin') {
+          navigator.vibrate([120, 60, 220, 60, 320]);
+        } else if (sound === 'win') {
+          navigator.vibrate([60, 40, 120]);
+        } else if (sound === 'correct') {
+          navigator.vibrate(25);
+        }
+      }
+    };
+
+    const onReaction = (reaction: RoomReactionEvent) => {
+      const leftPercent = 14 + Math.random() * 72;
+      const item: FloatingReaction = { ...reaction, leftPercent };
+      setReactions((prev) => [...prev.slice(-18), item]);
+      window.setTimeout(() => {
+        setReactions((prev) => prev.filter((r) => r.id !== reaction.id));
+      }, 2450);
     };
 
     const onKicked = ({ reason }: { reason: string }) => {
@@ -173,6 +205,7 @@ export default function App() {
     socket.on('disconnect', onDisconnect);
     socket.on('room:state', onRoomState);
     socket.on('room:sound', onSound);
+    socket.on('room:reaction', onReaction);
     socket.on('room:kicked', onKicked);
 
     if (socket.connected) {
@@ -184,9 +217,39 @@ export default function App() {
       socket.off('disconnect', onDisconnect);
       socket.off('room:state', onRoomState);
       socket.off('room:sound', onSound);
+      socket.off('room:reaction', onReaction);
       socket.off('room:kicked', onKicked);
     };
   }, [joinRoomByCode, navigateTo, showToast]);
+
+  // Trigger dramatic victory confetti or assassin effect when a round finishes
+  useEffect(() => {
+    const prev = prevStatusRef.current;
+    const curr = room?.status ?? null;
+    prevStatusRef.current = curr;
+
+    if (prev === 'playing' && curr === 'finished' && room?.winInfo) {
+      const id = Date.now();
+      if (room.winInfo.reason === 'assassin') {
+        setActiveEffect({ id, type: 'assassin', winner: room.winInfo.winner });
+        setShaking(true);
+        const shakeTimer = window.setTimeout(() => setShaking(false), 600);
+        const clearTimer = window.setTimeout(() => {
+          setActiveEffect((cur) => (cur?.id === id ? null : cur));
+        }, 2000);
+        return () => {
+          window.clearTimeout(shakeTimer);
+          window.clearTimeout(clearTimer);
+        };
+      } else {
+        setActiveEffect({ id, type: 'confetti', winner: room.winInfo.winner });
+        const clearTimer = window.setTimeout(() => {
+          setActiveEffect((cur) => (cur?.id === id ? null : cur));
+        }, 3600);
+        return () => window.clearTimeout(clearTimer);
+      }
+    }
+  }, [room?.status, room?.winInfo]);
 
   // Track unread chat messages for mobile bottom tab badge
   useEffect(() => {
@@ -352,6 +415,10 @@ export default function App() {
     getSocket().emit('chat:send', { text }, handleActionResponse);
   };
 
+  const handleSendReaction = (emoji: ReactionEmoji) => {
+    getSocket().emit('reaction:send', { emoji }, handleActionResponse);
+  };
+
   const handleRename = (newNickname: string) => {
     setRenameOpen(false);
     getSocket().emit('player:rename', { nickname: newNickname }, (res) => {
@@ -393,7 +460,14 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-[100dvh] flex flex-col pb-16 lg:pb-6">
+    <div
+      className={`min-h-[100dvh] flex flex-col pb-16 lg:pb-6 ${
+        shaking ? 'animate-assassin-shake' : ''
+      }`}
+    >
+      <GameEffectsOverlay effect={activeEffect} />
+      <ReactionOverlay reactions={reactions} />
+
       <TopBar
         room={room}
         myNickname={me?.nickname ?? nickname}
@@ -404,6 +478,7 @@ export default function App() {
         onToggleMute={handleToggleMute}
         onOpenRename={() => setRenameOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenStats={() => setStatsOpen(true)}
         onLeaveRoom={handleLeaveRoom}
       />
 
@@ -467,6 +542,7 @@ export default function App() {
               }}
               onShuffleTeams={handleShuffleTeams}
               onOpenBreakdown={() => setBreakdownOpen(true)}
+              onOpenStats={() => setStatsOpen(true)}
             />
 
             <GameBoard
@@ -479,6 +555,10 @@ export default function App() {
               onShuffleTeams={handleShuffleTeams}
               onOpenTeamsTab={() => setMobileTab('teams')}
             />
+
+            {room.status !== 'lobby' && (
+              <ReactionBar onSendReaction={handleSendReaction} />
+            )}
           </section>
 
           {/* Column 3: Room Chat (always visible on lg+, side-by-side with Log on xl+) */}
@@ -596,6 +676,14 @@ export default function App() {
         open={breakdownOpen && room.status === 'finished'}
         entries={room.clueBreakdown}
         onClose={() => setBreakdownOpen(false)}
+      />
+
+      <StatsModal
+        open={statsOpen}
+        stats={room.playerStats}
+        redWins={room.redWins}
+        blueWins={room.blueWins}
+        onClose={() => setStatsOpen(false)}
       />
 
       <ConfirmModal

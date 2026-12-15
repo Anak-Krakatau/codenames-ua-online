@@ -1,5 +1,5 @@
 import React from 'react';
-import { Trophy, Skull, Play, RotateCcw, Brain } from 'lucide-react';
+import { Trophy, Skull, Play, RotateCcw, Brain, BarChart3 } from 'lucide-react';
 import type { RoomStateView } from '@shared/types';
 import { ShuffleTeamsButton } from './ShuffleTeamsButton';
 
@@ -9,6 +9,7 @@ interface WinnerBannerProps {
   onNewRound: (resetRoles: boolean) => void;
   onShuffleTeams: () => void;
   onOpenBreakdown: () => void;
+  onOpenStats: () => void;
 }
 
 export const WinnerBanner: React.FC<WinnerBannerProps> = ({
@@ -17,6 +18,7 @@ export const WinnerBanner: React.FC<WinnerBannerProps> = ({
   onNewRound,
   onShuffleTeams,
   onOpenBreakdown,
+  onOpenStats,
 }) => {
   if (room.status !== 'finished' || !room.winInfo) return null;
 
@@ -70,6 +72,18 @@ export const WinnerBanner: React.FC<WinnerBannerProps> = ({
           >
             <Brain className="w-4 h-4 text-purple-300" />
             <span>Розбір асоціацій</span>
+          </button>
+        )}
+
+        {room.playerStats.length > 0 && (
+          <button
+            type="button"
+            onClick={onOpenStats}
+            className="btn-ghost text-xs sm:text-sm py-2 border-neonGold-400/40 bg-neonGold-500/10 hover:bg-neonGold-500/20 text-amber-100"
+            title="Міні-статистика кімнати та номінації"
+          >
+            <BarChart3 className="w-4 h-4 text-neonGold-400" />
+            <span>Статистика</span>
           </button>
         )}
 

@@ -10,6 +10,7 @@ import {
   Shield,
   WifiOff,
   Pencil,
+  BarChart3,
 } from 'lucide-react';
 import type { RoomStateView } from '@shared/types';
 
@@ -23,6 +24,7 @@ interface TopBarProps {
   onToggleMute: () => void;
   onOpenRename: () => void;
   onOpenSettings: () => void;
+  onOpenStats: () => void;
   onLeaveRoom: () => void;
 }
 
@@ -36,6 +38,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleMute,
   onOpenRename,
   onOpenSettings,
+  onOpenStats,
   onLeaveRoom,
 }) => {
   const [copied, setCopied] = useState(false);
@@ -201,6 +204,17 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         {/* Right: Controls */}
         <div className="flex items-center gap-1 sm:gap-1.5">
+          {room.playerStats.length > 0 && (
+            <button
+              onClick={onOpenStats}
+              className="p-2 rounded-lg bg-white/5 hover:bg-neonGold-500/15 border border-white/10 hover:border-neonGold-400/40 text-neonGold-400 transition"
+              title="Статистика кімнати"
+              aria-label="Статистика кімнати"
+            >
+              <BarChart3 className="w-4 h-4" />
+            </button>
+          )}
+
           <button
             onClick={onOpenRename}
             className="p-2 sm:px-2.5 sm:py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/20 text-slate-200 transition flex items-center gap-1.5 text-xs font-medium max-w-[130px]"
