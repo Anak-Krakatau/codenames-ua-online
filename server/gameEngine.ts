@@ -59,6 +59,7 @@ interface ServerRoom {
   players: Map<string, ServerPlayer>; // keyed by playerId
   cards: ServerCard[];
   startingTeam: Team;
+  hasPlayedRound: boolean;
   currentTurn: Team;
   turnPhase: TurnPhase;
   currentClue: Clue | null;
@@ -445,6 +446,7 @@ export class GameEngine {
       players: new Map([[playerId, hostPlayer]]),
       cards: [],
       startingTeam: 'red',
+      hasPlayedRound: false,
       currentTurn: 'red',
       turnPhase: 'giving_clue',
       currentClue: null,
@@ -935,7 +937,11 @@ export class GameEngine {
       }
     }
 
-    const startingTeam: Team = Math.random() < 0.5 ? 'red' : 'blue';
+    const startingTeam: Team = room.hasPlayedRound
+      ? otherTeam(room.startingTeam)
+      : Math.random() < 0.5
+        ? 'red'
+        : 'blue';
     const secondTeam = otherTeam(startingTeam);
 
     const cardTypes: CardType[] = shuffleArray([
@@ -955,6 +961,7 @@ export class GameEngine {
 
     room.status = 'playing';
     room.startingTeam = startingTeam;
+    room.hasPlayedRound = true;
     room.currentTurn = startingTeam;
     room.turnPhase = 'giving_clue';
     room.currentClue = null;

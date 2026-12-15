@@ -187,7 +187,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             isSpymasterView={isSpymasterView}
             isFocusedForConfirm={primarySuggestedId === card.id}
             onToggleSuggestion={handleToggle}
-            onRevealCard={handleReveal}
           />
         ))}
       </div>
@@ -196,7 +195,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       {canInteract && suggestedCards.length > 0 && (
         <div className="glass-panel rounded-2xl px-3.5 py-3 border-emerald-400/55 bg-emerald-950/25 space-y-2 animate-cardPop">
           <p className="text-[11px] sm:text-xs text-emerald-300 font-medium">
-            Натисни кнопку нижче (або «Відкрити» на картці), щоб перевірити обране слово:
+            Натисни кнопку нижче, щоб відкрити обране слово:
           </p>
           <div className="flex flex-wrap items-center gap-2">
             {suggestedCards.map((card) => {
@@ -236,7 +235,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       {canInteract && suggestedCards.length === 0 && (
         <p className="text-center text-[11px] sm:text-xs text-slate-400">
           Крок 1: натисни на слово, щоб позначити його. Крок 2: натисни зелену кнопку{' '}
-          <span className="text-emerald-400 font-semibold">«Відкрити»</span>, щоб перевірити картку.
+          <span className="text-emerald-400 font-semibold">«Відкрити»</span> під полем.
         </p>
       )}
     </div>

@@ -599,7 +599,7 @@ export default function App() {
       <ConfirmModal
         open={Boolean(pendingEndTurnWords)}
         title="Передати хід без відкриття?"
-        description={`На полі є позначені, але НЕ відкриті картки (${pendingEndTurnWords?.join(', ')}). Щоб перевірити слово і зарахувати бал, натисни зелену кнопку «Відкрити» на картці або під полем. Все одно передати хід суперникам?`}
+        description={`На полі є позначені, але НЕ відкриті картки (${pendingEndTurnWords?.join(', ')}). Щоб перевірити слово і зарахувати бал, натисни зелену кнопку «Відкрити» під полем. Все одно передати хід суперникам?`}
         confirmLabel="Так, передати хід"
         confirmVariant="red"
         onConfirm={confirmEndTurn}

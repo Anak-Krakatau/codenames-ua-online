@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2, Skull, Unlock } from 'lucide-react';
+import { CheckCircle2, Skull } from 'lucide-react';
 import type { CardView, PlayerView, Team } from '@shared/types';
 
 interface WordCardProps {
@@ -11,7 +11,6 @@ interface WordCardProps {
   isSpymasterView: boolean;
   isFocusedForConfirm: boolean;
   onToggleSuggestion: (cardId: number) => void;
-  onRevealCard: (cardId: number) => void;
 }
 
 export const WordCard: React.FC<WordCardProps> = ({
@@ -23,7 +22,6 @@ export const WordCard: React.FC<WordCardProps> = ({
   isSpymasterView,
   isFocusedForConfirm,
   onToggleSuggestion,
-  onRevealCard,
 }) => {
   const isSuggestedByMe = myPlayerId ? card.suggestions.includes(myPlayerId) : false;
   const hasSuggestions = card.suggestions.length > 0;
@@ -130,12 +128,6 @@ export const WordCard: React.FC<WordCardProps> = ({
     onToggleSuggestion(card.id);
   };
 
-  const handleConfirmClick = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!canInteract || card.revealed) return;
-    onRevealCard(card.id);
-  };
-
   return (
     <div
       role={canInteract && !card.revealed ? 'button' : undefined}
@@ -191,21 +183,6 @@ export const WordCard: React.FC<WordCardProps> = ({
             )}
           </span>
         </>
-      )}
-
-      {/* Explicit Reveal Action Button (shown when card is suggested) */}
-      {canInteract && !card.revealed && hasSuggestions && (
-        <button
-          type="button"
-          onClick={handleConfirmClick}
-          title={`Натисни, щоб відкрити картку «${card.word}»`}
-          aria-label={`Відкрити картку ${card.word}`}
-          className="absolute top-1 right-1 sm:top-1.5 sm:right-1.5 z-10 inline-flex items-center gap-0.5 sm:gap-1 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md sm:rounded-lg bg-emerald-500 hover:bg-emerald-400 text-obsidian-950 font-bold text-[9px] sm:text-[10px] leading-none shadow-lg shadow-emerald-500/40 transition transform hover:scale-105 active:scale-95 border border-emerald-200/80"
-        >
-          <Unlock className="w-2.5 h-2.5 sm:w-3 sm:h-3 stroke-[2.5] shrink-0" />
-          <span className="hidden sm:inline">Відкрити</span>
-          <span className="sm:hidden">Відкр.</span>
-        </button>
       )}
 
       {/* Word text */}

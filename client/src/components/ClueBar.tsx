@@ -190,41 +190,62 @@ export const ClueBar: React.FC<ClueBarProps> = ({
 
   // Guessing phase
   const clue = room.currentClue;
+  const canEndTurnNow =
+    isMyGuessTurn &&
+    (room.guessesRemaining === null ||
+      !clue ||
+      typeof clue.count !== 'number' ||
+      clue.count === 0 ||
+      room.guessesRemaining <= clue.count);
+
   return (
     <div
-      className={`glass-panel rounded-2xl px-3 sm:px-4 py-2.5 border ${accentBorder} flex flex-wrap items-center justify-between gap-2`}
+      className={`glass-panel rounded-2xl px-3 sm:px-4 py-2.5 border ${accentBorder} flex flex-col sm:flex-row sm:items-center justify-between gap-2`}
     >
-      <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-        <span className={`text-[11px] font-mono uppercase px-2 py-0.5 rounded-md border shrink-0 ${accentBadgeBg}`}>
-          {isRed ? 'Червоні' : 'Сині'}
-        </span>
+      <div className="flex items-center justify-between sm:justify-start gap-2 sm:gap-3 min-w-0 flex-1">
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+          <span className={`text-[11px] font-mono uppercase px-2 py-0.5 rounded-md border shrink-0 ${accentBadgeBg}`}>
+            {isRed ? 'Червоні' : 'Сині'}
+          </span>
 
-        {clue && (
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="font-display font-bold text-base sm:text-xl tracking-wide text-white truncate">
-              {clue.word}
-            </span>
-            <span
-              className={`inline-flex items-center justify-center min-w-[28px] h-7 px-2 rounded-lg font-mono font-bold text-sm border ${accentBadgeBg}`}
-            >
-              {clue.count === 'unlimited' ? <InfinityIcon className="w-4 h-4" /> : clue.count}
-            </span>
-          </div>
-        )}
+          {clue && (
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+              <span className="font-display font-bold text-base sm:text-xl tracking-wide text-white break-words">
+                {clue.word}
+              </span>
+              <span
+                className={`inline-flex items-center justify-center min-w-[26px] h-6 sm:h-7 px-1.5 sm:px-2 rounded-lg font-mono font-bold text-xs sm:text-sm border shrink-0 ${accentBadgeBg}`}
+              >
+                {clue.count === 'unlimited' ? <InfinityIcon className="w-4 h-4" /> : clue.count}
+              </span>
+            </div>
+          )}
+        </div>
+
+        <span className="sm:hidden text-[11px] font-mono text-slate-400 shrink-0">
+          Спроб:{' '}
+          <strong className="text-slate-100">
+            {room.guessesRemaining === null ? '∞' : room.guessesRemaining}
+          </strong>
+        </span>
       </div>
 
-      <div className="flex items-center gap-2 shrink-0">
-        <span className="text-[11px] sm:text-xs font-mono text-slate-400">
+      <div
+        className={`${
+          canEndTurnNow ? 'flex' : 'hidden sm:flex'
+        } items-center justify-end gap-2 shrink-0`}
+      >
+        <span className="hidden sm:inline text-xs font-mono text-slate-400">
           Спроб:{' '}
           <strong className="text-slate-100">
             {room.guessesRemaining === null ? '∞' : room.guessesRemaining}
           </strong>
         </span>
 
-        {isMyGuessTurn && (
+        {canEndTurnNow && (
           <button
             onClick={onEndTurn}
-            className="btn-ghost text-xs py-1.5 px-2.5 sm:px-3 border-white/20 hover:border-white/40 text-white"
+            className="btn-ghost w-full sm:w-auto text-xs py-1.5 px-2.5 sm:px-3 border-white/20 hover:border-white/40 text-white"
           >
             <SkipForward className="w-3.5 h-3.5" />
             <span>Завершити хід</span>
