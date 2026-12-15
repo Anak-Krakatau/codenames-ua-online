@@ -1,5 +1,5 @@
 import React from 'react';
-import { Trophy, Skull, Play, RotateCcw } from 'lucide-react';
+import { Trophy, Skull, Play, RotateCcw, Brain } from 'lucide-react';
 import type { RoomStateView } from '@shared/types';
 import { ShuffleTeamsButton } from './ShuffleTeamsButton';
 
@@ -8,6 +8,7 @@ interface WinnerBannerProps {
   isHost: boolean;
   onNewRound: (resetRoles: boolean) => void;
   onShuffleTeams: () => void;
+  onOpenBreakdown: () => void;
 }
 
 export const WinnerBanner: React.FC<WinnerBannerProps> = ({
@@ -15,6 +16,7 @@ export const WinnerBanner: React.FC<WinnerBannerProps> = ({
   isHost,
   onNewRound,
   onShuffleTeams,
+  onOpenBreakdown,
 }) => {
   if (room.status !== 'finished' || !room.winInfo) return null;
 
@@ -58,34 +60,48 @@ export const WinnerBanner: React.FC<WinnerBannerProps> = ({
         </div>
       </div>
 
-      {isHost ? (
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <ShuffleTeamsButton
-            onShuffle={onShuffleTeams}
-            label="Перемішати"
-            className="text-xs sm:text-sm py-2"
-          />
+      <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {room.clueBreakdown.length > 0 && (
           <button
-            onClick={() => onNewRound(true)}
-            className="btn-ghost text-xs sm:text-sm py-2"
-            title="Почати новий раунд і скинути Капітанів"
+            type="button"
+            onClick={onOpenBreakdown}
+            className="btn-ghost text-xs sm:text-sm py-2 border-purple-400/45 bg-purple-500/15 hover:bg-purple-500/25 text-purple-100"
+            title="Подивитися, на які слова Капітани загадували підказки"
           >
-            <RotateCcw className="w-4 h-4" />
-            <span>Нові Капітани</span>
+            <Brain className="w-4 h-4 text-purple-300" />
+            <span>Розбір асоціацій</span>
           </button>
-          <button
-            onClick={() => onNewRound(false)}
-            className={`${isRed ? 'btn-red' : 'btn-blue'} text-xs sm:text-sm py-2 px-4`}
-          >
-            <Play className="w-4 h-4 fill-current" />
-            <span>Ще раунд</span>
-          </button>
-        </div>
-      ) : (
-        <span className="text-xs font-mono text-slate-400">
-          Очікуємо новий раунд від хоста...
-        </span>
-      )}
+        )}
+
+        {isHost ? (
+          <>
+            <ShuffleTeamsButton
+              onShuffle={onShuffleTeams}
+              label="Перемішати"
+              className="text-xs sm:text-sm py-2"
+            />
+            <button
+              onClick={() => onNewRound(true)}
+              className="btn-ghost text-xs sm:text-sm py-2"
+              title="Почати новий раунд і скинути Капітанів"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>Нові Капітани</span>
+            </button>
+            <button
+              onClick={() => onNewRound(false)}
+              className={`${isRed ? 'btn-red' : 'btn-blue'} text-xs sm:text-sm py-2 px-4`}
+            >
+              <Play className="w-4 h-4 fill-current" />
+              <span>Ще раунд</span>
+            </button>
+          </>
+        ) : (
+          <span className="text-xs font-mono text-slate-400">
+            Очікуємо новий раунд від хоста...
+          </span>
+        )}
+      </div>
     </div>
   );
 };

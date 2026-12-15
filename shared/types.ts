@@ -78,6 +78,23 @@ export interface ChatMessage {
   timestamp: number;
 }
 
+export interface ClueBreakdownReveal {
+  word: string;
+  type: CardType;
+  byNickname: string;
+}
+
+export interface ClueBreakdownEntry {
+  id: string;
+  turnNumber: number;
+  team: Team;
+  spymasterNickname: string;
+  word: string;
+  count: ClueCount;
+  intendedWords: string[];
+  revealedCards: ClueBreakdownReveal[];
+}
+
 export interface WinInfo {
   winner: Team;
   reason: 'all_cards' | 'assassin';
@@ -108,6 +125,7 @@ export interface RoomStateView {
   aiEnabled: boolean;
   turnDeadline: number | null; // epoch ms when current phase expires
   logs: LogEntry[];
+  clueBreakdown: ClueBreakdownEntry[];
   chat: ChatMessage[];
   winInfo: WinInfo | null;
   availablePacks: WordPackInfo[];
@@ -139,6 +157,7 @@ export interface SetRolePayload {
 export interface SubmitCluePayload {
   word: string;
   count: ClueCount;
+  intendedWords?: string[];
 }
 
 export interface ClientToServerEvents {

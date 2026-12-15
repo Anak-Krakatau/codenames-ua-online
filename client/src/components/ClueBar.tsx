@@ -5,7 +5,7 @@ import type { ClueCount, PlayerView, RoomStateView } from '@shared/types';
 interface ClueBarProps {
   room: RoomStateView;
   me: PlayerView | null;
-  onSubmitClue: (word: string, count: ClueCount) => void;
+  onSubmitClue: (word: string, count: ClueCount, intendedWords?: string[]) => void;
   onEndTurn: () => void;
   onStartGame: () => void;
   onOpenSettings: () => void;
@@ -23,6 +23,7 @@ export const ClueBar: React.FC<ClueBarProps> = ({
 }) => {
   const [word, setWord] = useState('');
   const [count, setCount] = useState<ClueCount>(2);
+  const [selectedTargets, setSelectedTargets] = useState<string[]>([]);
 
   if (room.status === 'lobby') {
     const redCaptain =
@@ -90,11 +91,28 @@ export const ClueBar: React.FC<ClueBarProps> = ({
     me?.role === 'operative' &&
     me.team === room.currentTurn;
 
+  const handleToggleTarget = (targetWord: string) => {
+    setSelectedTargets((prev) => {
+      const next = prev.includes(targetWord)
+        ? prev.filter((w) => w !== targetWord)
+        : [...prev, targetWord];
+      if (next.length >= 1 && next.length <= 9) {
+        setCount(next.length);
+      }
+      return next;
+    });
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!word.trim()) return;
-    onSubmitClue(word.trim(), count);
+    onSubmitClue(
+      word.trim(),
+      count,
+      selectedTargets.length > 0 ? selectedTargets : undefined
+    );
     setWord('');
+    setSelectedTargets([]);
   };
 
   if (room.turnPhase === 'giving_clue') {
@@ -148,6 +166,42 @@ export const ClueBar: React.FC<ClueBarProps> = ({
               </button>
             </div>
           </div>
+
+          {/* Optional target word tags for post-game breakdown */}
+          {(() => {
+            const myTeamWords = room.cards
+              .filter((c) => !c.revealed && c.type === room.currentTurn)
+              .map((c) => c.word);
+            if (myTeamWords.length === 0) return null;
+            return (
+              <div className="pt-1 border-t border-white/10 space-y-1.5">
+                <span className="block text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                  Задумані слова (необов’язково — покажемо в розборі після гри):
+                </span>
+                <div className="flex flex-wrap gap-1">
+                  {myTeamWords.map((w) => {
+                    const active = selectedTargets.includes(w);
+                    return (
+                      <button
+                        key={w}
+                        type="button"
+                        onClick={() => handleToggleTarget(w)}
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-semibold uppercase border transition ${
+                          active
+                            ? isRed
+                              ? 'bg-neonRed-500/35 border-neonRed-400 text-white'
+                              : 'bg-neonBlue-500/35 border-neonBlue-400 text-white'
+                            : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                        }`}
+                      >
+                        {w}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
         </form>
       );
     }

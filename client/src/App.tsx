@@ -29,6 +29,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { WinnerBanner } from './components/WinnerBanner';
 import { ConfirmModal } from './components/ConfirmModal';
 import { RenameModal } from './components/RenameModal';
+import { ClueBreakdownModal } from './components/ClueBreakdownModal';
 
 type MobileTab = 'board' | 'teams' | 'chat' | 'log';
 
@@ -58,6 +59,7 @@ export default function App() {
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
+  const [breakdownOpen, setBreakdownOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<MobileTab>('board');
   const [seenChatCount, setSeenChatCount] = useState(0);
 
@@ -288,8 +290,16 @@ export default function App() {
     });
   };
 
-  const handleSubmitClue = (word: string, count: ClueCount) => {
-    getSocket().emit('game:submitClue', { word, count }, handleActionResponse);
+  const handleSubmitClue = (
+    word: string,
+    count: ClueCount,
+    intendedWords?: string[]
+  ) => {
+    getSocket().emit(
+      'game:submitClue',
+      { word, count, intendedWords },
+      handleActionResponse
+    );
   };
 
   const handleToggleSuggestion = (cardId: number) => {
@@ -451,8 +461,12 @@ export default function App() {
             <WinnerBanner
               room={room}
               isHost={Boolean(me?.isHost)}
-              onNewRound={(resetRoles) => handleStartGame(resetRoles)}
+              onNewRound={(resetRoles) => {
+                setBreakdownOpen(false);
+                handleStartGame(resetRoles);
+              }}
               onShuffleTeams={handleShuffleTeams}
+              onOpenBreakdown={() => setBreakdownOpen(true)}
             />
 
             <GameBoard
@@ -576,6 +590,12 @@ export default function App() {
         currentNickname={me?.nickname ?? nickname}
         onConfirm={handleRename}
         onCancel={() => setRenameOpen(false)}
+      />
+
+      <ClueBreakdownModal
+        open={breakdownOpen && room.status === 'finished'}
+        entries={room.clueBreakdown}
+        onClose={() => setBreakdownOpen(false)}
       />
 
       <ConfirmModal

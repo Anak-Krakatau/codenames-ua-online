@@ -14,6 +14,7 @@ export interface BotClueRequest {
 export interface BotClueResult {
   word: string;
   count: number;
+  targets: string[];
   source: 'gemini' | 'offline';
 }
 
@@ -98,7 +99,7 @@ async function callGeminiForClues(
   req: BotClueRequest,
   model: string,
   thinkingLevel: 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'
-): Promise<Array<{ word: string; count: number }>> {
+): Promise<Array<{ word: string; count: number; targets: string[] }>> {
   const ai = getClient();
   if (!ai) return [];
 
@@ -192,28 +193,39 @@ async function callGeminiForClues(
       ? [{ word: parsed.word, count: parsed.count }]
       : [];
 
-  const teamWordSet = new Set(req.teamWords.map(normalizeWord));
-  const results: Array<{ word: string; count: number }> = [];
+  const teamWordByNorm = new Map<string, string>();
+  for (const w of req.teamWords) {
+    teamWordByNorm.set(normalizeWord(w), w);
+  }
+
+  const results: Array<{ word: string; count: number; targets: string[] }> = [];
   for (const item of rawList) {
     const word = cleanSingleWord(String(item?.word ?? ''));
     if (!word) continue;
 
-    // Ground count against valid targets on our team when provided
-    const validTargetsCount = Array.isArray((item as { targets?: unknown }).targets)
-      ? ((item as { targets?: unknown[] }).targets ?? []).filter((t) =>
-          teamWordSet.has(normalizeWord(String(t ?? '')))
-        ).length
-      : 0;
+    // Ground targets & count against actual unrevealed team words on the board
+    const targets: string[] = [];
+    const seenTargets = new Set<string>();
+    if (Array.isArray((item as { targets?: unknown }).targets)) {
+      for (const t of (item as { targets?: unknown[] }).targets ?? []) {
+        const normT = normalizeWord(String(t ?? ''));
+        const exact = teamWordByNorm.get(normT);
+        if (exact && !seenTargets.has(normT)) {
+          seenTargets.add(normT);
+          targets.push(exact);
+        }
+      }
+    }
 
     const rawCount = Number(item?.count);
     const baseCount =
-      validTargetsCount > 0
-        ? validTargetsCount
+      targets.length > 0
+        ? targets.length
         : Number.isFinite(rawCount)
           ? Math.round(rawCount)
           : 1;
     const count = Math.max(1, Math.min(maxCount, baseCount));
-    results.push({ word, count });
+    results.push({ word, count, targets: targets.slice(0, maxCount) });
   }
 
   return results;
@@ -247,11 +259,10 @@ const GENERIC_FALLBACK_CLUES = [
 ];
 
 function generateOfflineClue(req: BotClueRequest): BotClueResult {
-  const normTeam = req.teamWords.map(normalizeWord);
   const normEnemy = req.enemyWords.map(normalizeWord);
   const normAssassin = req.assassinWord ? normalizeWord(req.assassinWord) : null;
 
-  let bestClue: { word: string; count: number; score: number } | null = null;
+  let bestClue: { word: string; count: number; targets: string[]; score: number } | null = null;
 
   for (const cluster of OFFLINE_CLUSTERS) {
     if (!isClueValid(cluster.clue, req.allUnrevealedWords, req.previousClues)) {
@@ -264,7 +275,8 @@ function generateOfflineClue(req: BotClueRequest): BotClueResult {
     // Skip if assassin matches this cluster
     if (normAssassin && matchesKeyword(normAssassin)) continue;
 
-    const teamHits = normTeam.filter(matchesKeyword).length;
+    const matchedTeamWords = req.teamWords.filter((w) => matchesKeyword(normalizeWord(w)));
+    const teamHits = matchedTeamWords.length;
     if (teamHits === 0) continue;
 
     const enemyHits = normEnemy.filter(matchesKeyword).length;
@@ -274,23 +286,29 @@ function generateOfflineClue(req: BotClueRequest): BotClueResult {
       bestClue = {
         word: cluster.clue,
         count: Math.min(teamHits, 3),
+        targets: matchedTeamWords.slice(0, 3),
         score,
       };
     }
   }
 
   if (bestClue && bestClue.score > 0) {
-    return { word: bestClue.word, count: bestClue.count, source: 'offline' };
+    return {
+      word: bestClue.word,
+      count: bestClue.count,
+      targets: bestClue.targets,
+      source: 'offline',
+    };
   }
 
   // Last-resort safe single-word clue
   for (const fallback of GENERIC_FALLBACK_CLUES) {
     if (isClueValid(fallback, req.allUnrevealedWords, req.previousClues)) {
-      return { word: fallback, count: 1, source: 'offline' };
+      return { word: fallback, count: 1, targets: [], source: 'offline' };
     }
   }
 
-  return { word: `Код${Math.floor(Math.random() * 90 + 10)}`, count: 1, source: 'offline' };
+  return { word: `Код${Math.floor(Math.random() * 90 + 10)}`, count: 1, targets: [], source: 'offline' };
 }
 
 export async function generateBotClue(req: BotClueRequest): Promise<BotClueResult> {
@@ -308,7 +326,12 @@ export async function generateBotClue(req: BotClueRequest): Promise<BotClueResul
         const candidates = await callGeminiForClues(req, model, level);
         for (const candidate of candidates) {
           if (isClueValid(candidate.word, req.allUnrevealedWords, req.previousClues)) {
-            return { word: candidate.word, count: candidate.count, source: 'gemini' };
+            return {
+              word: candidate.word,
+              count: candidate.count,
+              targets: candidate.targets,
+              source: 'gemini',
+            };
           }
         }
       } catch (err) {

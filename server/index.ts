@@ -101,7 +101,14 @@ io.on('connection', (socket) => {
   });
 
   socket.on('game:submitClue', (payload, cb) => {
-    cb?.(engine.submitClue(socket.id, payload.word, payload.count));
+    cb?.(
+      engine.submitClue(
+        socket.id,
+        payload.word,
+        payload.count,
+        payload.intendedWords
+      )
+    );
   });
 
   socket.on('game:toggleSuggestion', (payload, cb) => {

@@ -5,6 +5,7 @@ import {
   CardView,
   ChatMessage,
   Clue,
+  ClueBreakdownEntry,
   ClueCount,
   LogEntry,
   PlayerView,
@@ -77,6 +78,7 @@ interface ServerRoom {
   hostTransferHandle: NodeJS.Timeout | null;
   roundSpymasterIds: Set<string>;
   logs: LogEntry[];
+  clueBreakdown: ClueBreakdownEntry[];
   chat: ChatMessage[];
   winInfo: WinInfo | null;
 }
@@ -293,7 +295,14 @@ export class GameEngine {
         latest.aiThinkingTeam = null;
         const botName =
           result.source === 'gemini' ? '🤖 ШІ-Капітан' : '🤖 Бот-Капітан';
-        this.applyClue(latest, team, botName, result.word, result.count);
+        this.applyClue(
+          latest,
+          team,
+          botName,
+          result.word,
+          result.count,
+          result.targets
+        );
       } catch (err) {
         console.error('[GameEngine] Bot clue error:', err);
         const latest = this.rooms.get(roomCode);
@@ -394,6 +403,7 @@ export class GameEngine {
       aiEnabled: isGeminiConfigured(),
       turnDeadline: room.turnDeadline,
       logs: room.logs,
+      clueBreakdown: room.status === 'finished' ? room.clueBreakdown : [],
       chat: room.chat,
       winInfo: room.winInfo,
       availablePacks: getAvailablePacks(),
@@ -464,6 +474,7 @@ export class GameEngine {
       hostTransferHandle: null,
       roundSpymasterIds: new Set(),
       logs: [],
+      clueBreakdown: [],
       chat: [],
       winInfo: null,
     };
@@ -970,6 +981,7 @@ export class GameEngine {
     room.blueRemaining = startingTeam === 'blue' ? 9 : 8;
     room.winInfo = null;
     room.usedClues = [];
+    room.clueBreakdown = [];
     room.aiThinkingTeam = null;
     room.botTurnGeneration += 1;
     room.roundSpymasterIds = new Set(
@@ -997,7 +1009,8 @@ export class GameEngine {
     team: Team,
     spymasterNickname: string,
     word: string,
-    count: ClueCount
+    count: ClueCount,
+    intendedWords: string[] = []
   ): void {
     const clue: Clue = {
       id: makeId('clue_'),
@@ -1010,6 +1023,16 @@ export class GameEngine {
 
     room.currentClue = clue;
     room.usedClues.push(clue.word);
+    room.clueBreakdown.push({
+      id: clue.id,
+      turnNumber: room.clueBreakdown.length + 1,
+      team,
+      spymasterNickname,
+      word: clue.word,
+      count,
+      intendedWords: [...intendedWords],
+      revealedCards: [],
+    });
     room.turnPhase = 'guessing';
     room.guessesRemaining =
       count === 'unlimited' || count === 0 ? null : count + 1;
@@ -1034,7 +1057,8 @@ export class GameEngine {
   submitClue(
     socketId: string,
     wordRaw: string,
-    count: ClueCount
+    count: ClueCount,
+    intendedWordsRaw?: string[]
   ): ActionResponse {
     const ctx = this.getContext(socketId);
     if (!ctx) return { ok: false, error: 'Ти не в кімнаті.' };
@@ -1079,7 +1103,33 @@ export class GameEngine {
       return { ok: false, error: 'Обери число від 0 до 9 або ∞.' };
     }
 
-    this.applyClue(room, room.currentTurn, player.nickname, word, count);
+    const teamUnrevealedByNorm = new Map<string, string>();
+    for (const c of room.cards) {
+      if (!c.revealed && c.type === room.currentTurn) {
+        teamUnrevealedByNorm.set(normalizeWord(c.word), c.word);
+      }
+    }
+    const intendedWords: string[] = [];
+    const seenIntended = new Set<string>();
+    if (Array.isArray(intendedWordsRaw)) {
+      for (const raw of intendedWordsRaw) {
+        const norm = normalizeWord(String(raw ?? ''));
+        const exact = teamUnrevealedByNorm.get(norm);
+        if (exact && !seenIntended.has(norm)) {
+          seenIntended.add(norm);
+          intendedWords.push(exact);
+        }
+      }
+    }
+
+    this.applyClue(
+      room,
+      room.currentTurn,
+      player.nickname,
+      word,
+      count,
+      intendedWords
+    );
     return { ok: true };
   }
 
@@ -1155,6 +1205,19 @@ export class GameEngine {
     card.revealed = true;
     card.revealedByNickname = player.nickname;
     card.suggestions.clear();
+
+    if (room.currentClue) {
+      const activeEntry = room.clueBreakdown.find(
+        (entry) => entry.id === room.currentClue?.id
+      );
+      if (activeEntry) {
+        activeEntry.revealedCards.push({
+          word: card.word,
+          type: card.type,
+          byNickname: player.nickname,
+        });
+      }
+    }
 
     const activeTeam = room.currentTurn;
     const enemyTeam = otherTeam(activeTeam);
