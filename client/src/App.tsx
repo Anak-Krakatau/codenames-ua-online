@@ -186,12 +186,13 @@ export default function App() {
     };
 
     const onReaction = (reaction: RoomReactionEvent) => {
-      const leftPercent = 14 + Math.random() * 72;
-      const item: FloatingReaction = { ...reaction, leftPercent };
+      const leftPercent = 16 + Math.random() * 68;
+      const swayPx = (Math.random() < 0.5 ? -1 : 1) * Math.round(12 + Math.random() * 14);
+      const item: FloatingReaction = { ...reaction, leftPercent, swayPx };
       setReactions((prev) => [...prev.slice(-18), item]);
       window.setTimeout(() => {
         setReactions((prev) => prev.filter((r) => r.id !== reaction.id));
-      }, 2450);
+      }, 2750);
     };
 
     const onKicked = ({ reason }: { reason: string }) => {

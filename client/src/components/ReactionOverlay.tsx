@@ -5,6 +5,22 @@ export const REACTION_EMOJIS: ReactionEmoji[] = ['🔥', '😂', '😱', '💀',
 
 export interface FloatingReaction extends RoomReactionEvent {
   leftPercent: number;
+  swayPx: number;
+}
+
+function getEmojiAnimClass(emoji: ReactionEmoji): string {
+  switch (emoji) {
+    case '🔥':
+      return 'animate-rx-fire';
+    case '😂':
+      return 'animate-rx-laugh';
+    case '😱':
+      return 'animate-rx-shock';
+    case '💀':
+      return 'animate-rx-skull';
+    case '👏':
+      return 'animate-rx-clap';
+  }
 }
 
 interface ReactionOverlayProps {
@@ -30,10 +46,15 @@ export const ReactionOverlay: React.FC<ReactionOverlayProps> = ({ reactions }) =
         return (
           <div
             key={rx.id}
-            style={{ left: `${rx.leftPercent}%` }}
-            className="absolute bottom-20 sm:bottom-12 -translate-x-1/2 flex flex-col items-center gap-0.5 animate-reaction-float"
+            style={
+              {
+                left: `${rx.leftPercent}%`,
+                '--rx-sway': `${rx.swayPx}px`,
+              } as React.CSSProperties
+            }
+            className="absolute bottom-20 sm:bottom-12 flex flex-col items-center gap-1 animate-reaction-rise"
           >
-            <span className="text-3xl sm:text-4xl drop-shadow-[0_4px_12px_rgba(0,0,0,0.65)]">
+            <span className={`text-4xl sm:text-5xl leading-none ${getEmojiAnimClass(rx.emoji)}`}>
               {rx.emoji}
             </span>
             <span

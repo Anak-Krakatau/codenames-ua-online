@@ -124,26 +124,141 @@
   animation: shuffleCountdown 3s linear forwards;
 }
 
-@keyframes reactionFloat {
+@keyframes reactionRise {
   0% {
     opacity: 0;
-    transform: translateY(20px) scale(0.65);
+    transform: translate3d(-50%, 18px, 0) scale(0.6);
   }
-  15% {
+  12% {
     opacity: 1;
-    transform: translateY(-10px) scale(1.12);
+    transform: translate3d(-50%, -18px, 0) scale(1.06);
   }
-  30% {
-    transform: translateY(-45px) scale(1);
+  35% {
+    opacity: 1;
+    transform: translate3d(calc(-50% + var(--rx-sway, 14px)), -95px, 0) scale(1);
+  }
+  68% {
+    opacity: 0.95;
+    transform: translate3d(calc(-50% - var(--rx-sway, 14px) * 0.7), -185px, 0) scale(1);
   }
   100% {
     opacity: 0;
-    transform: translateY(-240px) scale(0.92);
+    transform: translate3d(calc(-50% + var(--rx-sway, 14px) * 0.4), -275px, 0) scale(0.9);
   }
 }
 
-.animate-reaction-float {
-  animation: reactionFloat 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+.animate-reaction-rise {
+  will-change: transform, opacity;
+  animation: reactionRise 2.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Per-emoji expressive animations */
+@keyframes rxFire {
+  0%, 100% {
+    transform: scale(1, 1) rotate(-3deg);
+    filter: drop-shadow(0 0 10px rgba(251, 146, 60, 0.85));
+  }
+  33% {
+    transform: scale(0.93, 1.14) rotate(4deg);
+    filter: drop-shadow(0 0 18px rgba(239, 68, 68, 0.95));
+  }
+  66% {
+    transform: scale(1.07, 0.94) rotate(-2deg);
+    filter: drop-shadow(0 0 14px rgba(250, 204, 21, 0.9));
+  }
+}
+
+.animate-rx-fire {
+  display: inline-block;
+  transform-origin: bottom center;
+  will-change: transform, filter;
+  animation: rxFire 0.42s ease-in-out infinite;
+}
+
+@keyframes rxLaugh {
+  0%, 100% {
+    transform: rotate(-10deg) translate3d(0, 0, 0) scale(1);
+  }
+  25% {
+    transform: rotate(10deg) translate3d(0, -6px, 0) scale(1.12, 0.92);
+  }
+  50% {
+    transform: rotate(-8deg) translate3d(0, 0, 0) scale(0.95, 1.08);
+  }
+  75% {
+    transform: rotate(9deg) translate3d(0, -5px, 0) scale(1.1, 0.94);
+  }
+}
+
+.animate-rx-laugh {
+  display: inline-block;
+  will-change: transform;
+  animation: rxLaugh 0.48s ease-in-out infinite;
+}
+
+@keyframes rxShock {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1.04);
+  }
+  20% {
+    transform: translate3d(-3px, -1px, 0) scale(1.12);
+  }
+  40% {
+    transform: translate3d(3px, 1px, 0) scale(1.06);
+  }
+  60% {
+    transform: translate3d(-2px, 1px, 0) scale(1.12);
+  }
+  80% {
+    transform: translate3d(2px, -1px, 0) scale(1.05);
+  }
+}
+
+.animate-rx-shock {
+  display: inline-block;
+  will-change: transform;
+  animation: rxShock 0.34s ease-in-out infinite;
+}
+
+@keyframes rxSkull {
+  0%, 100% {
+    transform: rotate(-7deg) scale(1);
+    filter: drop-shadow(0 0 10px rgba(168, 85, 247, 0.75));
+  }
+  50% {
+    transform: rotate(7deg) scale(1.12);
+    filter: drop-shadow(0 0 18px rgba(192, 132, 252, 0.95));
+  }
+}
+
+.animate-rx-skull {
+  display: inline-block;
+  will-change: transform, filter;
+  animation: rxSkull 0.75s ease-in-out infinite;
+}
+
+@keyframes rxClap {
+  0%, 100% {
+    transform: scale(1) rotate(0deg);
+    filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.55));
+  }
+  25% {
+    transform: scale(1.22) rotate(-9deg);
+    filter: drop-shadow(0 0 16px rgba(250, 204, 21, 0.9));
+  }
+  50% {
+    transform: scale(0.92) rotate(4deg);
+  }
+  75% {
+    transform: scale(1.18) rotate(-6deg);
+    filter: drop-shadow(0 0 14px rgba(250, 204, 21, 0.85));
+  }
+}
+
+.animate-rx-clap {
+  display: inline-block;
+  will-change: transform, filter;
+  animation: rxClap 0.52s ease-in-out infinite;
 }
 
 @keyframes assassinFlash {
