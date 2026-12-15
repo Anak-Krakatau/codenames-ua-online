@@ -1128,6 +1128,30 @@ export class GameEngine {
       return { ok: false, error: 'Ця картка вже відкрита.' };
     }
 
+    // Require strictly more than 50% of connected operatives on the active team to vote for this word
+    const activeOperativeIds = new Set(
+      Array.from(room.players.values())
+        .filter(
+          (p) =>
+            p.connected &&
+            p.team === room.currentTurn &&
+            p.role === 'operative'
+        )
+        .map((p) => p.id)
+    );
+    const totalOperatives = Math.max(1, activeOperativeIds.size);
+    const requiredVotes = Math.floor(totalOperatives / 2) + 1;
+    const currentVotes = Array.from(card.suggestions).filter((id) =>
+      activeOperativeIds.has(id)
+    ).length;
+
+    if (currentVotes < requiredVotes) {
+      return {
+        ok: false,
+        error: `Для відкриття «${card.word}» потрібно більше 50% голосів оперативників (${currentVotes}/${requiredVotes}).`,
+      };
+    }
+
     card.revealed = true;
     card.revealedByNickname = player.nickname;
     card.suggestions.clear();

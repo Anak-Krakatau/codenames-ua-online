@@ -41,6 +41,22 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     room.status === 'finished' ||
     (room.status === 'playing' && me?.role === 'spymaster');
 
+  const activeOperativeIds = useMemo(() => {
+    return new Set(
+      room.players
+        .filter(
+          (p) =>
+            p.connected &&
+            p.team === room.currentTurn &&
+            p.role === 'operative'
+        )
+        .map((p) => p.id)
+    );
+  }, [room.players, room.currentTurn]);
+
+  const totalOperatives = Math.max(1, activeOperativeIds.size);
+  const requiredVotes = Math.floor(totalOperatives / 2) + 1;
+
   // Derive suggested cards directly from server state (avoids any race condition!)
   const suggestedCards = useMemo(() => {
     const list = room.cards.filter((c) => !c.revealed && c.suggestions.length > 0);
@@ -195,31 +211,59 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       {canInteract && suggestedCards.length > 0 && (
         <div className="glass-panel rounded-2xl px-3.5 py-3 border-emerald-400/55 bg-emerald-950/25 space-y-2 animate-cardPop">
           <p className="text-[11px] sm:text-xs text-emerald-300 font-medium">
-            Натисни кнопку нижче, щоб відкрити обране слово:
+            {totalOperatives > 1
+              ? `Щоб відкрити слово, потрібно більше 50% голосів оперативників (${requiredVotes} з ${totalOperatives}):`
+              : 'Натисни кнопку нижче, щоб відкрити обране слово:'}
           </p>
           <div className="flex flex-wrap items-center gap-2">
             {suggestedCards.map((card) => {
               const isMine = me ? card.suggestions.includes(me.id) : false;
+              const votes = card.suggestions.filter((id) => activeOperativeIds.has(id)).length;
+              const hasMajority = votes >= requiredVotes;
               return (
                 <div
                   key={card.id}
-                  className="inline-flex items-center gap-1 rounded-xl bg-obsidian-950/80 border border-emerald-400/40 p-1 pl-2.5"
+                  className={`inline-flex items-center gap-1 rounded-xl bg-obsidian-950/80 border p-1 pl-2.5 ${
+                    hasMajority ? 'border-emerald-400/40' : 'border-white/15'
+                  }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => handleReveal(card.id)}
-                    className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-bold text-xs sm:text-sm bg-emerald-500 hover:bg-emerald-400 text-obsidian-950 shadow-md shadow-emerald-500/30 transition active:scale-95"
-                  >
-                    <Unlock className="w-3.5 h-3.5 stroke-[2.5]" />
-                    <span>Відкрити «{card.word}»</span>
-                  </button>
+                  {hasMajority ? (
+                    <button
+                      type="button"
+                      onClick={() => handleReveal(card.id)}
+                      className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-bold text-xs sm:text-sm bg-emerald-500 hover:bg-emerald-400 text-obsidian-950 shadow-md shadow-emerald-500/30 transition active:scale-95"
+                    >
+                      <Unlock className="w-3.5 h-3.5 stroke-[2.5]" />
+                      <span>
+                        Відкрити «{card.word}»
+                        {totalOperatives > 1 ? ` (${votes}/${totalOperatives})` : ''}
+                      </span>
+                    </button>
+                  ) : isMine ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold text-xs sm:text-sm bg-white/5 text-slate-300">
+                      <span>
+                        «{card.word}» — голосів {votes}/{requiredVotes}
+                      </span>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleToggle(card.id)}
+                      className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold text-xs sm:text-sm bg-white/10 hover:bg-white/20 text-white transition active:scale-95"
+                    >
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>
+                        Підтримати «{card.word}» ({votes}/{requiredVotes})
+                      </span>
+                    </button>
+                  )}
                   {isMine && (
                     <button
                       type="button"
                       onClick={() => handleToggle(card.id)}
                       className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition"
-                      title="Зняти мою мітку"
-                      aria-label={`Зняти мітку з ${card.word}`}
+                      title="Зняти мій голос"
+                      aria-label={`Зняти голос з ${card.word}`}
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -234,8 +278,21 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       {/* Helpful hint when it's your guessing turn and nothing suggested yet */}
       {canInteract && suggestedCards.length === 0 && (
         <p className="text-center text-[11px] sm:text-xs text-slate-400">
-          Крок 1: натисни на слово, щоб позначити його. Крок 2: натисни зелену кнопку{' '}
-          <span className="text-emerald-400 font-semibold">«Відкрити»</span> під полем.
+          {totalOperatives > 1 ? (
+            <>
+              Крок 1: натисни на слово, щоб проголосувати (потрібно{' '}
+              <span className="text-white font-semibold">
+                {requiredVotes} з {totalOperatives}
+              </span>
+              ). Крок 2: натисни зелену кнопку{' '}
+              <span className="text-emerald-400 font-semibold">«Відкрити»</span> під полем.
+            </>
+          ) : (
+            <>
+              Крок 1: натисни на слово, щоб позначити його. Крок 2: натисни зелену кнопку{' '}
+              <span className="text-emerald-400 font-semibold">«Відкрити»</span> під полем.
+            </>
+          )}
         </p>
       )}
     </div>
