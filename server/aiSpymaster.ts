@@ -83,7 +83,7 @@ function getThinkingLevel(): 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' {
   if (raw === 'minimal' || raw === 'low' || raw === 'medium' || raw === 'high' || raw === 'xhigh') {
     return raw;
   }
-  return 'low';
+  return 'medium';
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
@@ -96,7 +96,8 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
 
 async function callGeminiForClues(
   req: BotClueRequest,
-  model: string
+  model: string,
+  thinkingLevel: 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'
 ): Promise<Array<{ word: string; count: number }>> {
   const ai = getClient();
   if (!ai) return [];
@@ -104,23 +105,26 @@ async function callGeminiForClues(
   const maxCount = Math.min(3, Math.max(1, req.teamWords.length));
 
   const systemInstruction = [
-    'Ти — кмітливий і дотепний Капітан у грі «Кодові імена» (Codenames) українською.',
-    'Поверни JSON із масивом candidates (рівно 3 різні підказки від найвлучнішої до найбезпечнішої).',
-    'Правила для кожної підказки:',
-    '1. ОДНЕ українське слово без пробілів/цифр (бажано іменник або прикметник).',
-    '2. ЗАБОРОНЕНО слова з поля, спільнокореневі до невідкритих слів і вже використані підказки.',
-    '3. ЖОДНОГО зв’язку зі словом УБИВЦІ; уникай слів суперника та мирних.',
-    `4. count від 1 до ${maxCount}: шукай влучні, неочевидні зв’язки одразу на 2–3 свої слова; якщо ризиковано — давай чітку підказку на 1 слово.`,
+    'Ти — майстерний, винахідливий і дуже розумний Капітан у грі «Кодові імена» (Codenames) українською мовою.',
+    'Твоя мета — придумати таку підказку, щоб живі гравці твоєї команди одразу сказали «Точно!» і безпомилково вгадали саме ТВОЇ слова.',
+    'Поверни JSON із масивом candidates (рівно 3 різні варіанти: від найвлучнішої комбінації на 2–3 слова до найбезпечнішого запасного варіанту).',
+    'Для кожного варіанту спочатку обери конкретні targets зі списку СВОЇХ слів, а потім підбери для них слово-підказку word і число count = кількість targets.',
+    'КРИТИЧНІ ПРАВИЛА:',
+    '1. Підказка — ОДНЕ природне українське слово (без пробілів, дефісів із двох слів, цифр; найкраще — яскравий конкретний іменник або прикметник).',
+    '2. ЗАБОРОНЕНО слова з поля, спільнокореневі/однокореневі до будь-якого невідкритого слова на полі та вже використані підказки.',
+    '3. БЕЗПЕКА: категорично перевір, щоб підказка НЕ асоціювалась навіть віддалено зі словом УБИВЦІ і була набагато ближчою до твоїх targets, ніж до будь-якого слова СУПЕРНИКА чи МИРНИХ.',
+    '4. Уникай розмитих, занадто загальних слів («Річ», «Предмет», «Світ», «Життя», «Явище», «Ідея», «Штука», «Об’єкт»). Обирай яскраві, влучні асоціації.',
+    `5. count від 1 до ${maxCount}: прагни об’єднати 2–3 свої слова сильним, зрозумілим зв’язком; якщо будь-яка пара ризикована — дай бездоганну підказку на 1 слово.`,
   ].join('\n');
 
   const prompt = [
-    `Команда: ${req.team === 'red' ? 'ЧЕРВОНІ' : 'СИНІ'}.`,
-    `Свої: ${req.teamWords.join(', ')}`,
-    `Суперник: ${req.enemyWords.join(', ') || 'немає'}`,
-    `Мирні: ${req.neutralWords.join(', ') || 'немає'}`,
-    `УБИВЦЯ: ${req.assassinWord || 'немає'}`,
+    `Твоя команда: ${req.team === 'red' ? 'ЧЕРВОНІ' : 'СИНІ'}.`,
+    `СВОЇ СЛОВА (треба вгадати): ${req.teamWords.join(', ')}`,
+    `СЛОВА СУПЕРНИКА (уникати!): ${req.enemyWords.join(', ') || 'немає'}`,
+    `МИРНІ СЛОВА (уникати): ${req.neutralWords.join(', ') || 'немає'}`,
+    `СЛОВО УБИВЦІ (СМЕРТЕЛЬНО НЕБЕЗПЕЧНО — НІЯКОГО ЗВ’ЯЗКУ!): ${req.assassinWord || 'немає'}`,
     req.previousClues.length > 0
-      ? `Вже були: ${req.previousClues.join(', ')}`
+      ? `Вже використані підказки (не повторювати): ${req.previousClues.join(', ')}`
       : '',
   ]
     .filter(Boolean)
@@ -133,8 +137,8 @@ async function callGeminiForClues(
       input: prompt,
       store: false,
       generation_config: {
-        thinking_level: getThinkingLevel(),
-        max_output_tokens: 512,
+        thinking_level: thinkingLevel,
+        max_output_tokens: 1536,
       },
       response_format: {
         type: 'text',
@@ -147,16 +151,21 @@ async function callGeminiForClues(
               items: {
                 type: 'object',
                 properties: {
+                  targets: {
+                    type: 'array',
+                    items: { type: 'string' },
+                    description: 'Точні слова твоєї команди з поля, які об’єднує ця підказка',
+                  },
                   word: {
                     type: 'string',
-                    description: 'Одне українське слово-підказка без пробілів',
+                    description: 'Одне яскраве українське слово-підказка без пробілів',
                   },
                   count: {
                     type: 'integer',
-                    description: `Кількість слів твоєї команди від 1 до ${maxCount}`,
+                    description: `Кількість слів у targets (від 1 до ${maxCount})`,
                   },
                 },
-                required: ['word', 'count'],
+                required: ['targets', 'word', 'count'],
               },
             },
           },
@@ -164,7 +173,7 @@ async function callGeminiForClues(
         },
       },
     }),
-    12000,
+    20000,
     model
   );
 
@@ -172,7 +181,7 @@ async function callGeminiForClues(
   if (!text) return [];
 
   const parsed = JSON.parse(text) as {
-    candidates?: Array<{ word?: unknown; count?: unknown }>;
+    candidates?: Array<{ targets?: unknown; word?: unknown; count?: unknown }>;
     word?: unknown;
     count?: unknown;
   };
@@ -183,14 +192,27 @@ async function callGeminiForClues(
       ? [{ word: parsed.word, count: parsed.count }]
       : [];
 
+  const teamWordSet = new Set(req.teamWords.map(normalizeWord));
   const results: Array<{ word: string; count: number }> = [];
   for (const item of rawList) {
     const word = cleanSingleWord(String(item?.word ?? ''));
     if (!word) continue;
+
+    // Ground count against valid targets on our team when provided
+    const validTargetsCount = Array.isArray((item as { targets?: unknown }).targets)
+      ? ((item as { targets?: unknown[] }).targets ?? []).filter((t) =>
+          teamWordSet.has(normalizeWord(String(t ?? '')))
+        ).length
+      : 0;
+
     const rawCount = Number(item?.count);
-    const count = Number.isFinite(rawCount)
-      ? Math.max(1, Math.min(req.teamWords.length, Math.round(rawCount)))
-      : 1;
+    const baseCount =
+      validTargetsCount > 0
+        ? validTargetsCount
+        : Number.isFinite(rawCount)
+          ? Math.round(rawCount)
+          : 1;
+    const count = Math.max(1, Math.min(maxCount, baseCount));
     results.push({ word, count });
   }
 
@@ -278,9 +300,12 @@ export async function generateBotClue(req: BotClueRequest): Promise<BotClueResul
       new Set([primaryModel, 'gemini-3.5-flash-lite'])
     );
 
-    for (const model of modelsToTry) {
+    const primaryThinking = getThinkingLevel();
+    for (let i = 0; i < modelsToTry.length; i++) {
+      const model = modelsToTry[i];
+      const level = i === 0 ? primaryThinking : 'low';
       try {
-        const candidates = await callGeminiForClues(req, model);
+        const candidates = await callGeminiForClues(req, model, level);
         for (const candidate of candidates) {
           if (isClueValid(candidate.word, req.allUnrevealedWords, req.previousClues)) {
             return { word: candidate.word, count: candidate.count, source: 'gemini' };
