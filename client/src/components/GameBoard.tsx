@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Check, Unlock, X, Shield, Users, Play, Copy, Bot } from 'lucide-react';
 import type { PlayerView, RoomStateView } from '@shared/types';
 import { WordCard } from './WordCard';
+import { ShuffleTeamsButton } from './ShuffleTeamsButton';
 
 interface GameBoardProps {
   room: RoomStateView;
@@ -10,6 +11,7 @@ interface GameBoardProps {
   onRevealCard: (cardId: number) => void;
   onStartGame: () => void;
   onEnableDuelBots: () => void;
+  onShuffleTeams: () => void;
   onOpenTeamsTab?: () => void;
 }
 
@@ -20,6 +22,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   onRevealCard,
   onStartGame,
   onEnableDuelBots,
+  onShuffleTeams,
   onOpenTeamsTab,
 }) => {
   const [lastClickedId, setLastClickedId] = useState<number | null>(null);
@@ -150,6 +153,14 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               <Bot className="w-4 h-4 text-purple-300" />
               <span>Гра вдвох (Боти-Капітани)</span>
             </button>
+          )}
+
+          {me?.isHost && (
+            <ShuffleTeamsButton
+              onShuffle={onShuffleTeams}
+              label="Перемішати команди"
+              className="text-sm"
+            />
           )}
 
           {me?.isHost && (

@@ -3,7 +3,6 @@ import {
   Crown,
   Eye,
   UserPlus,
-  Shuffle,
   UserX,
   Lock,
   WifiOff,
@@ -13,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { PlayerView, Role, RoomStateView, Team } from '@shared/types';
+import { ShuffleTeamsButton } from './ShuffleTeamsButton';
 
 interface TeamPanelProps {
   room: RoomStateView;
@@ -256,13 +256,11 @@ export const TeamPanel: React.FC<TeamPanelProps> = ({
               </span>
             </button>
 
-            <button
-              onClick={onShuffleTeams}
-              className="btn-ghost w-full text-xs py-2 border-white/15"
-            >
-              <Shuffle className="w-3.5 h-3.5 text-neonBlue-400" />
-              <span>Перемішати команди випадково</span>
-            </button>
+            <ShuffleTeamsButton
+              onShuffle={onShuffleTeams}
+              label="Перемішати команди випадково"
+              className="w-full text-xs py-2"
+            />
           </div>
         )}
       </div>

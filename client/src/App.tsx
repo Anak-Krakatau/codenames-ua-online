@@ -452,6 +452,7 @@ export default function App() {
               room={room}
               isHost={Boolean(me?.isHost)}
               onNewRound={(resetRoles) => handleStartGame(resetRoles)}
+              onShuffleTeams={handleShuffleTeams}
             />
 
             <GameBoard
@@ -461,6 +462,7 @@ export default function App() {
               onRevealCard={handleRevealCard}
               onStartGame={() => handleStartGame(false)}
               onEnableDuelBots={handleEnableDuelBots}
+              onShuffleTeams={handleShuffleTeams}
               onOpenTeamsTab={() => setMobileTab('teams')}
             />
           </section>

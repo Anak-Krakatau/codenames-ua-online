@@ -109,3 +109,17 @@
     transparent 12px
   );
 }
+
+@keyframes shuffleCountdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.animate-shuffle-countdown {
+  transform-origin: left center;
+  animation: shuffleCountdown 3s linear forwards;
+}

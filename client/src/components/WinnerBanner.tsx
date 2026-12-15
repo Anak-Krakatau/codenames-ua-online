@@ -1,17 +1,20 @@
 import React from 'react';
 import { Trophy, Skull, Play, RotateCcw } from 'lucide-react';
 import type { RoomStateView } from '@shared/types';
+import { ShuffleTeamsButton } from './ShuffleTeamsButton';
 
 interface WinnerBannerProps {
   room: RoomStateView;
   isHost: boolean;
   onNewRound: (resetRoles: boolean) => void;
+  onShuffleTeams: () => void;
 }
 
 export const WinnerBanner: React.FC<WinnerBannerProps> = ({
   room,
   isHost,
   onNewRound,
+  onShuffleTeams,
 }) => {
   if (room.status !== 'finished' || !room.winInfo) return null;
 
@@ -56,7 +59,12 @@ export const WinnerBanner: React.FC<WinnerBannerProps> = ({
       </div>
 
       {isHost ? (
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <ShuffleTeamsButton
+            onShuffle={onShuffleTeams}
+            label="Перемішати"
+            className="text-xs sm:text-sm py-2"
+          />
           <button
             onClick={() => onNewRound(true)}
             className="btn-ghost text-xs sm:text-sm py-2"
