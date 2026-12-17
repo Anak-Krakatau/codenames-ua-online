@@ -73,6 +73,7 @@ export default function App() {
   const [activeEffect, setActiveEffect] = useState<ActiveEffect | null>(null);
   const [shaking, setShaking] = useState(false);
   const [reactions, setReactions] = useState<FloatingReaction[]>([]);
+  const reactionTimersRef = useRef<Set<number>>(new Set());
   const prevStatusRef = useRef<RoomStateView['status'] | null>(null);
   const [mobileTab, setMobileTab] = useState<MobileTab>('board');
   const [seenChatCount, setSeenChatCount] = useState(0);
@@ -190,9 +191,11 @@ export default function App() {
       const swayPx = (Math.random() < 0.5 ? -1 : 1) * Math.round(12 + Math.random() * 14);
       const item: FloatingReaction = { ...reaction, leftPercent, swayPx };
       setReactions((prev) => [...prev.slice(-18), item]);
-      window.setTimeout(() => {
+      const timerId = window.setTimeout(() => {
+        reactionTimersRef.current.delete(timerId);
         setReactions((prev) => prev.filter((r) => r.id !== reaction.id));
       }, 2750);
+      reactionTimersRef.current.add(timerId);
     };
 
     const onKicked = ({ reason }: { reason: string }) => {
@@ -220,6 +223,10 @@ export default function App() {
       socket.off('room:sound', onSound);
       socket.off('room:reaction', onReaction);
       socket.off('room:kicked', onKicked);
+      for (const timerId of reactionTimersRef.current) {
+        window.clearTimeout(timerId);
+      }
+      reactionTimersRef.current.clear();
     };
   }, [joinRoomByCode, navigateTo, showToast]);
 
@@ -253,15 +260,17 @@ export default function App() {
   }, [room?.status, room?.winInfo]);
 
   // Track unread chat messages for mobile bottom tab badge
+  const roomCode = room?.code ?? null;
+  const chatLength = room?.chat.length ?? 0;
   useEffect(() => {
-    if (!room) {
+    if (!roomCode) {
       setSeenChatCount(0);
       return;
     }
     if (mobileTab === 'chat') {
-      setSeenChatCount(room.chat.length);
+      setSeenChatCount(chatLength);
     }
-  }, [room?.chat.length, mobileTab, room]);
+  }, [roomCode, chatLength, mobileTab]);
 
   const unreadMobileChat = room
     ? mobileTab === 'chat'
@@ -366,9 +375,12 @@ export default function App() {
     );
   };
 
-  const handleToggleSuggestion = (cardId: number) => {
-    getSocket().emit('game:toggleSuggestion', { cardId }, handleActionResponse);
-  };
+  const handleToggleSuggestion = useCallback(
+    (cardId: number) => {
+      getSocket().emit('game:toggleSuggestion', { cardId }, handleActionResponse);
+    },
+    [handleActionResponse]
+  );
 
   const handleRevealCard = (cardId: number) => {
     getSocket().emit('game:revealCard', { cardId }, handleActionResponse);

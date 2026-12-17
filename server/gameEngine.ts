@@ -76,6 +76,8 @@ interface ServerRoom {
   aiThinkingTeam: Team | null;
   usedClues: string[];
   botTurnGeneration: number;
+  lastBotCallAt: number;
+  lastStartAt: number;
   turnDeadline: number | null;
   timerHandle: NodeJS.Timeout | null;
   hostTransferHandle: NodeJS.Timeout | null;
@@ -84,6 +86,7 @@ interface ServerRoom {
   clueBreakdown: ClueBreakdownEntry[];
   playerStats: Map<string, PlayerStatsView>;
   lastReactionAt: Map<string, number>;
+  lastChatAt: Map<string, number>;
   chat: ChatMessage[];
   winInfo: WinInfo | null;
 }
@@ -92,6 +95,11 @@ const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ALLOWED_PACKS: WordPackId[] = ['classic', 'adult18', 'vulgar', 'itGeek', 'popCulture'];
 const ALLOWED_TIMERS = new Set<number | null>([null, 60, 90, 120]);
 const ALLOWED_REACTIONS = new Set<ReactionEmoji>(['🔥', '😂', '😱', '💀', '👏']);
+const MAX_ROOMS = 500;
+const BOT_CALL_COOLDOWN_MS = 2500;
+const START_GAME_COOLDOWN_MS = 1200;
+const CHAT_COOLDOWN_MS = 400;
+const CREATE_ROOM_COOLDOWN_MS = 1500;
 
 function makeId(prefix = ''): string {
   return `${prefix}${crypto.randomBytes(6).toString('hex')}`;
@@ -125,13 +133,14 @@ export interface EngineHooks {
 export class GameEngine {
   private rooms = new Map<string, ServerRoom>();
   private socketToPlayer = new Map<string, { roomCode: string; playerId: string }>();
+  private lastCreateRoomAt = new Map<string, number>();
   private hooks: EngineHooks;
   private gcInterval: NodeJS.Timeout;
 
   constructor(hooks: EngineHooks) {
     this.hooks = hooks;
-    // Cleanup inactive empty rooms every 10 minutes
-    this.gcInterval = setInterval(() => this.cleanupOldRooms(), 10 * 60 * 1000);
+    // Cleanup inactive/empty rooms every 5 minutes
+    this.gcInterval = setInterval(() => this.cleanupOldRooms(), 5 * 60 * 1000);
   }
 
   destroy(): void {
@@ -154,12 +163,23 @@ export class GameEngine {
 
   private cleanupOldRooms(): void {
     const now = Date.now();
-    const TWO_HOURS = 2 * 60 * 60 * 1000;
+    const EMPTY_ROOM_TTL = 10 * 60 * 1000;
+    const DISCONNECTED_ROOM_TTL = 2 * 60 * 60 * 1000;
     for (const [code, room] of this.rooms.entries()) {
-      const anyConnected = Array.from(room.players.values()).some((p) => p.connected);
-      if (!anyConnected && now - room.lastActivityAt > TWO_HOURS) {
+      if (room.players.size === 0 && now - room.lastActivityAt > EMPTY_ROOM_TTL) {
         this.clearTimers(room);
         this.rooms.delete(code);
+        continue;
+      }
+      const anyConnected = Array.from(room.players.values()).some((p) => p.connected);
+      if (!anyConnected && now - room.lastActivityAt > DISCONNECTED_ROOM_TTL) {
+        this.clearTimers(room);
+        this.rooms.delete(code);
+      }
+    }
+    for (const [sockId, ts] of this.lastCreateRoomAt.entries()) {
+      if (now - ts > 60_000) {
+        this.lastCreateRoomAt.delete(sockId);
       }
     }
   }
@@ -269,6 +289,25 @@ export class GameEngine {
 
     void (async () => {
       try {
+        // Guard Gemini quota against rapid restarts / bot toggling
+        const sinceLastCall = Date.now() - room.lastBotCallAt;
+        if (sinceLastCall < BOT_CALL_COOLDOWN_MS) {
+          await new Promise((r) => setTimeout(r, BOT_CALL_COOLDOWN_MS - sinceLastCall));
+        }
+
+        const beforeCallRoom = this.rooms.get(roomCode);
+        if (
+          !beforeCallRoom ||
+          beforeCallRoom.botTurnGeneration !== myGen ||
+          beforeCallRoom.status !== 'playing' ||
+          beforeCallRoom.turnPhase !== 'giving_clue' ||
+          beforeCallRoom.currentTurn !== team ||
+          !beforeCallRoom.botSpymasters[team]
+        ) {
+          return;
+        }
+        beforeCallRoom.lastBotCallAt = Date.now();
+
         const result = await generateBotClue({
           team,
           teamWords,
@@ -276,7 +315,7 @@ export class GameEngine {
           neutralWords,
           assassinWord: assassinCard ? assassinCard.word : null,
           allUnrevealedWords,
-          previousClues: [...room.usedClues],
+          previousClues: [...beforeCallRoom.usedClues],
         });
 
         // Brief minimum pacing only for instant offline fallback so UI doesn't flash abruptly
@@ -343,16 +382,7 @@ export class GameEngine {
     return list;
   }
 
-  getStateViewForPlayer(roomCode: string, playerId: string): RoomStateView | null {
-    const room = this.rooms.get(roomCode);
-    if (!room) return null;
-    const viewer = room.players.get(playerId);
-    if (!viewer) return null;
-
-    const canSeeSecretKey =
-      room.status === 'finished' ||
-      (room.status === 'playing' && viewer.role === 'spymaster');
-
+  private buildBaseView(room: ServerRoom) {
     const players: PlayerView[] = Array.from(room.players.values())
       .sort((a, b) => a.joinedAt - b.joinedAt)
       .map((p) => ({
@@ -366,21 +396,23 @@ export class GameEngine {
           room.status === 'playing' && room.roundSpymasterIds.has(p.id),
       }));
 
-    const cards: CardView[] = room.cards.map((c) => ({
-      id: c.id,
-      word: c.word,
-      type: c.revealed || canSeeSecretKey ? c.type : 'hidden',
-      revealed: c.revealed,
-      revealedByNickname: c.revealedByNickname,
-      suggestions: Array.from(c.suggestions),
-    }));
+    let redTotal = 0;
+    let blueTotal = 0;
+    let redRemaining = 0;
+    let blueRemaining = 0;
+    for (const c of room.cards) {
+      if (c.type === 'red') {
+        redTotal += 1;
+        if (!c.revealed) redRemaining += 1;
+      } else if (c.type === 'blue') {
+        blueTotal += 1;
+        if (!c.revealed) blueRemaining += 1;
+      }
+    }
 
-    const redTotal = room.cards.filter((c) => c.type === 'red').length;
-    const blueTotal = room.cards.filter((c) => c.type === 'blue').length;
-    const redRemaining = room.cards.filter((c) => c.type === 'red' && !c.revealed).length;
-    const blueRemaining = room.cards.filter((c) => c.type === 'blue' && !c.revealed).length;
-    const redFound = redTotal - redRemaining;
-    const blueFound = blueTotal - blueRemaining;
+    const playerStats = Array.from(room.playerStats.values())
+      .filter((s) => s.totalReveals > 0)
+      .sort((a, b) => b.correctReveals - a.correctReveals || b.bestStreak - a.bestStreak);
 
     return {
       code: room.code,
@@ -391,7 +423,6 @@ export class GameEngine {
         timerSeconds: room.settings.timerSeconds,
       },
       players,
-      cards,
       startingTeam: room.startingTeam,
       currentTurn: room.currentTurn,
       turnPhase: room.turnPhase,
@@ -401,8 +432,8 @@ export class GameEngine {
       blueRemaining,
       redTotal,
       blueTotal,
-      redFound,
-      blueFound,
+      redFound: redTotal - redRemaining,
+      blueFound: blueTotal - blueRemaining,
       redWins: room.redWins,
       blueWins: room.blueWins,
       botSpymasters: { ...room.botSpymasters },
@@ -411,13 +442,71 @@ export class GameEngine {
       turnDeadline: room.turnDeadline,
       logs: room.logs,
       clueBreakdown: room.status === 'finished' ? room.clueBreakdown : [],
-      playerStats: Array.from(room.playerStats.values())
-        .filter((s) => s.totalReveals > 0)
-        .sort((a, b) => b.correctReveals - a.correctReveals || b.bestStreak - a.bestStreak),
+      playerStats,
       chat: room.chat,
       winInfo: room.winInfo,
       availablePacks: getAvailablePacks(),
       serverTime: Date.now(),
+    };
+  }
+
+  private buildCardsForView(room: ServerRoom, canSeeSecretKey: boolean): CardView[] {
+    return room.cards.map((c) => ({
+      id: c.id,
+      word: c.word,
+      type: c.revealed || canSeeSecretKey ? c.type : 'hidden',
+      revealed: c.revealed,
+      revealedByNickname: c.revealedByNickname,
+      suggestions: Array.from(c.suggestions),
+    }));
+  }
+
+  getBroadcastStates(roomCode: string): Array<{ socketId: string; state: RoomStateView }> {
+    const room = this.rooms.get(roomCode);
+    if (!room) return [];
+
+    const recipients: Array<{ socketId: string; canSeeSecret: boolean }> = [];
+    for (const p of room.players.values()) {
+      if (p.connected && p.socketId) {
+        const canSeeSecret =
+          room.status === 'finished' ||
+          (room.status === 'playing' && p.role === 'spymaster');
+        recipients.push({ socketId: p.socketId, canSeeSecret });
+      }
+    }
+    if (recipients.length === 0) return [];
+
+    const base = this.buildBaseView(room);
+    let secretView: RoomStateView | null = null;
+    let hiddenView: RoomStateView | null = null;
+
+    return recipients.map(({ socketId, canSeeSecret }) => {
+      if (canSeeSecret) {
+        if (!secretView) {
+          secretView = { ...base, cards: this.buildCardsForView(room, true) };
+        }
+        return { socketId, state: secretView };
+      }
+      if (!hiddenView) {
+        hiddenView = { ...base, cards: this.buildCardsForView(room, false) };
+      }
+      return { socketId, state: hiddenView };
+    });
+  }
+
+  getStateViewForPlayer(roomCode: string, playerId: string): RoomStateView | null {
+    const room = this.rooms.get(roomCode);
+    if (!room) return null;
+    const viewer = room.players.get(playerId);
+    if (!viewer) return null;
+
+    const canSeeSecretKey =
+      room.status === 'finished' ||
+      (room.status === 'playing' && viewer.role === 'spymaster');
+
+    return {
+      ...this.buildBaseView(room),
+      cards: this.buildCardsForView(room, canSeeSecretKey),
     };
   }
 
@@ -434,12 +523,24 @@ export class GameEngine {
       return { ok: false, error: 'Недійсний токен сесії.' };
     }
 
+    const now = Date.now();
+    const lastCreate = this.lastCreateRoomAt.get(socketId) ?? 0;
+    if (now - lastCreate < CREATE_ROOM_COOLDOWN_MS) {
+      return { ok: false, error: 'Зачекай секунду перед створенням нової кімнати.' };
+    }
+    if (this.rooms.size >= MAX_ROOMS) {
+      this.cleanupOldRooms();
+      if (this.rooms.size >= MAX_ROOMS) {
+        return { ok: false, error: 'Сервер переповнений кімнатами. Спробуй трохи пізніше.' };
+      }
+    }
+    this.lastCreateRoomAt.set(socketId, now);
+
     // Leave previous room if socket was in one
     this.leaveRoom(socketId);
 
     const code = this.generateRoomCode();
     const playerId = makeId('p_');
-    const now = Date.now();
 
     const hostPlayer: ServerPlayer = {
       id: playerId,
@@ -479,6 +580,8 @@ export class GameEngine {
       aiThinkingTeam: null,
       usedClues: [],
       botTurnGeneration: 0,
+      lastBotCallAt: 0,
+      lastStartAt: 0,
       turnDeadline: null,
       timerHandle: null,
       hostTransferHandle: null,
@@ -487,6 +590,7 @@ export class GameEngine {
       clueBreakdown: [],
       playerStats: new Map(),
       lastReactionAt: new Map(),
+      lastChatAt: new Map(),
       chat: [],
       winInfo: null,
     };
@@ -619,6 +723,8 @@ export class GameEngine {
 
     this.socketToPlayer.delete(socketId);
     room.players.delete(player.id);
+    room.lastReactionAt.delete(player.id);
+    room.lastChatAt.delete(player.id);
     for (const card of room.cards) {
       card.suggestions.delete(player.id);
     }
@@ -637,6 +743,7 @@ export class GameEngine {
   }
 
   handleDisconnect(socketId: string): void {
+    this.lastCreateRoomAt.delete(socketId);
     const ctx = this.getContext(socketId);
     if (!ctx) return;
     const { room, player } = ctx;
@@ -866,6 +973,8 @@ export class GameEngine {
     }
 
     room.players.delete(targetPlayerId);
+    room.lastReactionAt.delete(targetPlayerId);
+    room.lastChatAt.delete(targetPlayerId);
     for (const card of room.cards) {
       card.suggestions.delete(targetPlayerId);
     }
@@ -946,6 +1055,12 @@ export class GameEngine {
     if (!player.isHost) {
       return { ok: false, error: 'Тільки хост може почати або перезапустити гру.' };
     }
+
+    const now = Date.now();
+    if (now - room.lastStartAt < START_GAME_COOLDOWN_MS) {
+      return { ok: false, error: 'Зачекай секунду перед новим запуском гри.' };
+    }
+    room.lastStartAt = now;
 
     const sampled = sampleBoardWords(
       room.settings.selectedPacks,
@@ -1402,6 +1517,13 @@ export class GameEngine {
       return { ok: false, error: 'Повідомлення занадто довге (макс. 280 символів).' };
     }
 
+    const now = Date.now();
+    const lastChat = room.lastChatAt.get(player.id) ?? 0;
+    if (now - lastChat < CHAT_COOLDOWN_MS) {
+      return { ok: true };
+    }
+    room.lastChatAt.set(player.id, now);
+
     const msg: ChatMessage = {
       id: makeId('msg_'),
       playerId: player.id,
@@ -1409,7 +1531,7 @@ export class GameEngine {
       team: player.team,
       role: player.role,
       text,
-      timestamp: Date.now(),
+      timestamp: now,
     };
 
     room.chat.push(msg);

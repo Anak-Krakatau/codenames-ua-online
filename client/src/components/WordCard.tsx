@@ -13,7 +13,7 @@ interface WordCardProps {
   onToggleSuggestion: (cardId: number) => void;
 }
 
-export const WordCard: React.FC<WordCardProps> = ({
+const WordCardInner: React.FC<WordCardProps> = ({
   card,
   playersById,
   myPlayerId,
@@ -225,3 +225,42 @@ export const WordCard: React.FC<WordCardProps> = ({
     </div>
   );
 };
+
+function areWordCardPropsEqual(prev: WordCardProps, next: WordCardProps): boolean {
+  if (
+    prev.canInteract !== next.canInteract ||
+    prev.activeTeam !== next.activeTeam ||
+    prev.isSpymasterView !== next.isSpymasterView ||
+    prev.isFocusedForConfirm !== next.isFocusedForConfirm ||
+    prev.myPlayerId !== next.myPlayerId ||
+    prev.onToggleSuggestion !== next.onToggleSuggestion
+  ) {
+    return false;
+  }
+
+  const a = prev.card;
+  const b = next.card;
+  if (
+    a.id !== b.id ||
+    a.word !== b.word ||
+    a.type !== b.type ||
+    a.revealed !== b.revealed ||
+    a.revealedByNickname !== b.revealedByNickname ||
+    a.suggestions.length !== b.suggestions.length
+  ) {
+    return false;
+  }
+
+  for (let i = 0; i < a.suggestions.length; i++) {
+    const idA = a.suggestions[i];
+    const idB = b.suggestions[i];
+    if (idA !== idB) return false;
+    if (prev.playersById.get(idA)?.nickname !== next.playersById.get(idB)?.nickname) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+export const WordCard = React.memo(WordCardInner, areWordCardPropsEqual);

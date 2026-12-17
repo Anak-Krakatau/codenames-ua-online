@@ -56,14 +56,18 @@ const PACK_DATA: Record<
   },
 };
 
-export function getAvailablePacks(): WordPackInfo[] {
-  return (Object.keys(PACK_DATA) as WordPackId[]).map((id) => ({
+const AVAILABLE_PACKS: WordPackInfo[] = (Object.keys(PACK_DATA) as WordPackId[]).map(
+  (id) => ({
     id,
     name: PACK_DATA[id].name,
     description: PACK_DATA[id].description,
     badge: PACK_DATA[id].badge,
     wordCount: PACK_DATA[id].words.length,
-  }));
+  })
+);
+
+export function getAvailablePacks(): WordPackInfo[] {
+  return AVAILABLE_PACKS;
 }
 
 export function parseCustomWords(text: string): string[] {

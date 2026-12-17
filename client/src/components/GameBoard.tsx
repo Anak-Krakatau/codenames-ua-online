@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Check, Unlock, X, Shield, Users, Play, Copy, Bot } from 'lucide-react';
 import type { PlayerView, RoomStateView } from '@shared/types';
 import { WordCard } from './WordCard';
@@ -69,12 +69,13 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     return list;
   }, [room.cards, lastClickedId]);
 
-  const handleToggle = (cardId: number) => {
-    const card = room.cards[cardId];
-    if (!card || card.revealed) return;
-    setLastClickedId(cardId);
-    onToggleSuggestion(cardId);
-  };
+  const handleToggle = useCallback(
+    (cardId: number) => {
+      setLastClickedId(cardId);
+      onToggleSuggestion(cardId);
+    },
+    [onToggleSuggestion]
+  );
 
   const handleReveal = (cardId: number) => {
     setLastClickedId(null);

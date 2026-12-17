@@ -11,9 +11,10 @@ import {
 import { GameEngine } from './gameEngine';
 
 const PORT = Number(process.env.PORT) || 3001;
+const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN?.trim() || '*';
 
 const app = express();
-app.use(cors());
+app.use(cors({ origin: ALLOWED_ORIGIN }));
 app.use(express.json());
 
 app.get('/api/health', (_req, res) => {
@@ -23,7 +24,7 @@ app.get('/api/health', (_req, res) => {
 const server = http.createServer(app);
 const io = new Server<ClientToServerEvents, ServerToClientEvents>(server, {
   cors: {
-    origin: '*',
+    origin: ALLOWED_ORIGIN,
     methods: ['GET', 'POST'],
   },
   pingInterval: 20_000,
@@ -32,12 +33,9 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(server, {
 
 const engine = new GameEngine({
   onRoomUpdated(roomCode) {
-    const sockets = engine.getRoomSockets(roomCode);
-    for (const { socketId, playerId } of sockets) {
-      const state = engine.getStateViewForPlayer(roomCode, playerId);
-      if (state) {
-        io.to(socketId).emit('room:state', state);
-      }
+    const broadcasts = engine.getBroadcastStates(roomCode);
+    for (const { socketId, state } of broadcasts) {
+      io.to(socketId).emit('room:state', state);
     }
   },
   onSound(roomCode, sound) {
